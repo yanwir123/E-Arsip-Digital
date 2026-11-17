@@ -70,6 +70,15 @@ require APP_PATH . '/helpers/mail.php';
 // Session aman
 // ---------------------------------------------------------------------------
 if (session_status() !== PHP_SESSION_ACTIVE) {
+    // Hardening cookie sesi:
+    // - strict mode menolak ID sesi karangan penyerang (anti session fixation)
+    // - hanya cookie (ID tidak pernah lewat URL)
+    // - HttpOnly agar tidak bisa dibaca JavaScript
+    // - ID sesi lebih panjang & acak
+    ini_set('session.use_strict_mode', '1');
+    ini_set('session.use_only_cookies', '1');
+    ini_set('session.cookie_httponly', '1');
+
     session_set_cookie_params([
         'lifetime' => 0,
         'path'     => '/',

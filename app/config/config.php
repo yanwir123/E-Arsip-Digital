@@ -199,6 +199,15 @@ define('OTP_EXPIRY_SECONDS', max(120, (int) env('OTP_EXPIRY_SECONDS', 600)));
 define('OTP_MAX_ATTEMPTS', max(1, (int) env('OTP_MAX_ATTEMPTS', 5)));
 
 // ---------------------------------------------------------------------------
+// Proteksi password arsip
+// - ARSIP_UNLOCK_TTL: lama akses setelah password benar (detik), default 10 menit.
+// - ARSIP_UNLOCK_MAX_ATTEMPTS: batas percobaan salah per 10 menit.
+// ---------------------------------------------------------------------------
+define('ARSIP_UNLOCK_TTL', max(60, (int) env('ARSIP_UNLOCK_TTL', 600)));
+define('ARSIP_UNLOCK_MAX_ATTEMPTS', max(1, (int) env('ARSIP_UNLOCK_MAX_ATTEMPTS', 5)));
+define('ARSIP_UNLOCK_LOCKOUT_SECONDS', max(60, (int) env('ARSIP_UNLOCK_LOCKOUT_SECONDS', 600)));
+
+// ---------------------------------------------------------------------------
 // Definisi role (RBAC). 3 role pengguna + 1 role pengembang.
 // ---------------------------------------------------------------------------
 const ROLE_DEVELOPER = 'developer'; // akses penuh ke seluruh sistem

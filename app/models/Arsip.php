@@ -11,10 +11,12 @@ final class Arsip
     public static function find(int $id): ?array
     {
         $stmt = Database::run(
-            'SELECT a.*, u.nama AS uploader_nama, v.nama AS validator_nama
+            'SELECT a.*, u.nama AS uploader_nama, v.nama AS validator_nama,
+                    f.nama AS folder_nama, f.is_locked AS folder_locked
              FROM arsip a
              JOIN users u ON u.id = a.uploader_id
              LEFT JOIN users v ON v.id = a.validator_id
+             LEFT JOIN folders f ON f.id = a.folder_id
              WHERE a.id = :id LIMIT 1',
             ['id' => $id]
         );
@@ -35,18 +37,50 @@ final class Arsip
         if (sees_all_arsip($user)) {
             $where[] = '1 = 1';
         } else {
-            $where[]              = '(a.uploader_id = :uid_own OR (a.status = :approved AND EXISTS (
-                                        SELECT 1 FROM arsip_akses ax
-                                        WHERE ax.arsip_id = a.id AND ax.user_id = :uid_access
-                                      )))';
+            $where[] = '(
+                            (a.folder_id IS NOT NULL AND EXISTS (
+                                SELECT 1 FROM folders f
+                                JOIN folder_akses fx
+                                    ON fx.folder_id = f.id AND fx.user_id = :uid_folder
+                                WHERE f.id = a.folder_id AND f.is_locked = 1
+                            ))
+                            OR (
+                                a.uploader_id = :uid_own
+                                AND (
+                                    a.folder_id IS NULL
+                                    OR NOT EXISTS (
+                                        SELECT 1 FROM folders f2
+                                        WHERE f2.id = a.folder_id AND f2.is_locked = 1
+                                    )
+                                )
+                            )
+                            OR (a.status = :approved AND (
+                                (a.folder_id IS NULL AND EXISTS (
+                                    SELECT 1 FROM arsip_akses ax
+                                    WHERE ax.arsip_id = a.id AND ax.user_id = :uid_access
+                                ))
+                                OR (
+                                    a.folder_id IS NOT NULL AND EXISTS (
+                                        SELECT 1 FROM folders f3
+                                        WHERE f3.id = a.folder_id AND f3.is_locked = 0
+                                    )
+                                )
+                            ))
+                        )';
             $params['uid_own']    = (int) $user['id'];
             $params['uid_access'] = (int) $user['id'];
+            $params['uid_folder'] = (int) $user['id'];
             $params['approved']   = ARSIP_APPROVED;
         }
 
         if (!empty($filters['status'])) {
             $where[]          = 'a.status = :status';
             $params['status'] = $filters['status'];
+        }
+
+        if (!empty($filters['folder_id'])) {
+            $where[]           = 'a.folder_id = :folder_id';
+            $params['folder_id'] = (int) $filters['folder_id'];
         }
 
         if (!empty($filters['q'])) {
@@ -66,6 +100,7 @@ final class Arsip
         $where  = self::accessibleWhere($user, $filters, $params);
 
         $sql = 'SELECT a.*, u.nama AS uploader_nama,
+                       f.nama AS folder_nama, f.is_locked AS folder_locked,
                        (SELECT COUNT(DISTINCT l.user_id)
                         FROM audit_log l
                         JOIN users viewer ON viewer.id = l.user_id
@@ -74,6 +109,7 @@ final class Arsip
                           AND viewer.role NOT IN (\'developer\', \'admin\')) AS access_count
                 FROM arsip a
                 JOIN users u ON u.id = a.uploader_id
+                LEFT JOIN folders f ON f.id = a.folder_id
                 WHERE ' . implode(' AND ', $where) . '
                 ORDER BY a.created_at DESC';
 
@@ -116,23 +152,33 @@ final class Arsip
     public static function create(array $data): int
     {
         Database::run(
-            'INSERT INTO arsip (kode, judul, deskripsi, kategori, file_path, file_asli, file_tipe, file_ukuran, status, uploader_id)
-             VALUES (:kode, :judul, :deskripsi, :kategori, :file_path, :file_asli, :file_tipe, :file_ukuran, :status, :uploader_id)',
+            'INSERT INTO arsip (kode, judul, deskripsi, kategori, folder_id, password_hash, file_path, file_asli, file_tipe, file_ukuran, status, uploader_id)
+             VALUES (:kode, :judul, :deskripsi, :kategori, :folder_id, :password_hash, :file_path, :file_asli, :file_tipe, :file_ukuran, :status, :uploader_id)',
             [
-                'kode'        => $data['kode'] ?? null,
-                'judul'       => $data['judul'],
-                'deskripsi'   => $data['deskripsi'] ?? null,
-                'kategori'    => $data['kategori'] ?? null,
-                'file_path'   => $data['file_path'],
-                'file_asli'   => $data['file_asli'],
-                'file_tipe'   => $data['file_tipe'],
-                'file_ukuran' => $data['file_ukuran'],
-                'status'      => ARSIP_PENDING,
-                'uploader_id' => (int) $data['uploader_id'],
+                'kode'          => $data['kode'] ?? null,
+                'judul'         => $data['judul'],
+                'deskripsi'     => $data['deskripsi'] ?? null,
+                'kategori'      => $data['kategori'] ?? null,
+                'folder_id'     => $data['folder_id'] ?? null,
+                'password_hash' => $data['password_hash'] ?? null,
+                'file_path'     => $data['file_path'],
+                'file_asli'     => $data['file_asli'],
+                'file_tipe'     => $data['file_tipe'],
+                'file_ukuran'   => $data['file_ukuran'],
+                'status'        => ARSIP_PENDING,
+                'uploader_id'   => (int) $data['uploader_id'],
             ]
         );
 
         return (int) Database::connection()->lastInsertId();
+    }
+
+    public static function setPassword(int $id, ?string $hash): void
+    {
+        Database::run(
+            'UPDATE arsip SET password_hash = :hash WHERE id = :id',
+            ['id' => $id, 'hash' => $hash]
+        );
     }
 
     public static function setStatus(
@@ -227,7 +273,8 @@ final class Arsip
     public static function update(int $id, array $data, ?array $file = null): void
     {
         $sql = 'UPDATE arsip
-                SET kode = :kode, judul = :judul, deskripsi = :deskripsi, kategori = :kategori';
+                SET kode = :kode, judul = :judul, deskripsi = :deskripsi, kategori = :kategori,
+                    folder_id = :folder_id';
 
         $params = [
             'id'        => $id,
@@ -235,6 +282,7 @@ final class Arsip
             'judul'     => $data['judul'],
             'deskripsi' => $data['deskripsi'] ?? null,
             'kategori'  => $data['kategori'] ?? null,
+            'folder_id' => $data['folder_id'] ?? null,
         ];
 
         if ($file !== null) {

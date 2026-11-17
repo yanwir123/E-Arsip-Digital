@@ -681,6 +681,95 @@ h3 {
   margin-top: 1.2rem;
 }
 
+/* Folder arsip */
+.folder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 1rem;
+  margin-top: 1.2rem;
+}
+.folder-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1.25rem;
+  border: 2px solid var(--color-carbon);
+  border-radius: var(--radius-card);
+  background: var(--color-paper-white);
+  box-shadow: 4px 4px 0 var(--color-carbon);
+  transition: transform 0.18s var(--ease);
+  min-width: 0;
+}
+.folder-card:hover {
+  transform: translateY(-3px);
+}
+.folder-card.is-locked {
+  background: #f8f2ff;
+}
+.folder-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.folder-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  border: 1.5px solid var(--color-carbon);
+  border-radius: 12px;
+  background: var(--color-sunburst);
+}
+.folder-icon svg {
+  width: 21px;
+  height: 21px;
+}
+.folder-card.is-locked .folder-icon {
+  background: var(--color-lavender);
+}
+.folder-name {
+  margin: 0.15rem 0 0;
+  font-size: 1.1rem;
+  line-height: 1.25;
+}
+.folder-name a {
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.folder-name a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.folder-desc {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.folder-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  margin-top: auto;
+  padding-top: 0.45rem;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.folder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding-top: 0.35rem;
+}
+
 .stat {
   position: relative;
   background: var(--color-paper-white);
@@ -1131,6 +1220,288 @@ input[type="checkbox"] {
 }
 
 /* ==========================================================================
+   9b. Notifikasi kartu (toast): meluncur dari atas, hitung mundur 5 detik
+   ========================================================================== */
+.toast-stack {
+  position: fixed;
+  top: 6.9rem;
+  right: 1.25rem;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  width: min(430px, calc(100vw - 2rem));
+  max-height: calc(100vh - 8rem);
+  overflow-y: auto;
+  padding: 0.15rem 0.35rem 0.35rem 0.15rem;
+  pointer-events: none;
+}
+
+/* Halaman login/registrasi tidak memakai topbar, jadi kartu tampil di atas. */
+.auth-body .toast-stack {
+  top: 1.25rem;
+}
+
+.toast {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  padding: 1rem 1rem 1.05rem;
+  border: 2px solid var(--color-carbon);
+  border-radius: 16px;
+  background: var(--color-sky-wash);
+  color: var(--ink);
+  box-shadow: 5px 5px 0 var(--color-carbon);
+  overflow: hidden;
+  pointer-events: auto;
+  animation: toast-drop 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.toast-success {
+  background: var(--color-lavender);
+}
+.toast-error {
+  background: var(--color-ember);
+}
+.toast-info {
+  background: var(--color-sky-wash);
+}
+
+.toast-progress {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: rgba(0, 0, 0, 0.12);
+}
+.toast-progress > span {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--color-carbon);
+  transform-origin: left center;
+  transform: scaleX(1);
+}
+
+.toast-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border: 1.5px solid var(--color-carbon);
+  border-radius: var(--radius-pill);
+  background: var(--color-paper-white);
+}
+.toast-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.toast-error .toast-icon {
+  background: var(--color-sunburst);
+}
+
+.toast-body {
+  min-width: 0;
+}
+.toast-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-right: 1.35rem;
+}
+.toast-title {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.toast-countdown {
+  margin-left: auto;
+  flex: none;
+  padding: 0.12rem 0.45rem;
+  border: 1px solid var(--color-carbon);
+  border-radius: var(--radius-pill);
+  background: var(--color-paper-white);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.toast-message {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.toast-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  margin-top: 0.7rem;
+}
+.toast-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0.3rem 0.95rem;
+  border: 1.5px solid var(--color-carbon);
+  border-radius: var(--radius-pill);
+  background: var(--color-paper-white);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition:
+    background-color 0.16s var(--ease),
+    transform 0.16s var(--ease);
+}
+.toast-btn:hover {
+  transform: translateY(-1px);
+}
+.toast-btn-detail {
+  background: var(--color-sunburst);
+}
+.toast-btn-detail:hover {
+  background: var(--color-paper-white);
+}
+.toast-btn-ok {
+  background: var(--color-carbon);
+  color: var(--color-paper-white);
+}
+.toast-btn-ok:hover {
+  background: var(--color-electric-blue);
+  color: var(--color-carbon);
+}
+
+.toast-dismiss {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  opacity: 0.55;
+  transition:
+    opacity 0.16s var(--ease),
+    background-color 0.16s var(--ease);
+}
+.toast-dismiss svg {
+  width: 12px;
+  height: 12px;
+}
+.toast-dismiss:hover {
+  opacity: 1;
+  background: var(--color-paper-white);
+}
+
+.toast-detail {
+  margin-top: 0.7rem;
+  padding-top: 0.65rem;
+  border-top: 1px dashed var(--color-carbon);
+  max-height: 240px;
+  overflow-y: auto;
+}
+.toast-detail-list {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  font-size: 0.8rem;
+}
+.toast-detail-list > div {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr);
+  gap: 0.55rem;
+}
+.toast-detail-list dt {
+  margin: 0;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  padding-top: 0.1rem;
+}
+.toast-detail-list dd {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.toast.is-leaving {
+  animation: toast-out 0.3s var(--ease) forwards;
+}
+
+@keyframes toast-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-150%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes toast-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.98);
+  }
+}
+
+@media (max-width: 560px) {
+  .toast-stack {
+    top: 6.3rem;
+    left: 0.75rem;
+    right: 0.75rem;
+    width: auto;
+    max-height: calc(100vh - 7.2rem);
+  }
+  .toast {
+    padding: 0.9rem 0.85rem 0.95rem;
+    gap: 0.6rem;
+    box-shadow: 4px 4px 0 var(--color-carbon);
+  }
+  .toast-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .toast-message {
+    font-size: 0.85rem;
+  }
+  .toast-detail-list > div {
+    grid-template-columns: 1fr;
+    gap: 0.1rem;
+  }
+  .toast-actions {
+    justify-content: stretch;
+  }
+  .toast-btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* ==========================================================================
    10. Tabel
    ========================================================================== */
 .table-wrap {
@@ -1335,6 +1706,12 @@ td.actions a.btn-link {
   background: var(--color-ember);
   color: var(--color-paper-white);
 }
+.badge-lock {
+  background: var(--color-lavender);
+}
+.badge-open {
+  background: var(--color-mint-pop);
+}
 .badge-penalty-basic {
   background: var(--color-sunburst);
 }
@@ -1422,6 +1799,85 @@ td.actions a.btn-link {
 }
 .check-item span {
   overflow-wrap: anywhere;
+}
+.check-item.check-toggle {
+  align-items: flex-start;
+  border-radius: 14px;
+  padding: 0.85rem 1rem;
+  line-height: 1.45;
+}
+.check-item.check-toggle input {
+  margin-top: 0.2rem;
+}
+.check-item.check-toggle strong {
+  font-size: 0.9rem;
+}
+
+/* Pengaturan jenis berkas folder */
+.type-picker {
+  display: grid;
+  gap: 0.7rem;
+  padding: 1rem;
+  border: 1px dashed var(--color-carbon);
+  border-radius: var(--radius-card);
+  background: var(--color-sky-wash);
+}
+.type-picker-title {
+  margin: 0;
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+.type-picker-hint {
+  margin: 0;
+  font-size: 0.78rem;
+}
+.type-group {
+  display: grid;
+  gap: 0.35rem;
+}
+.type-group-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.type-group-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.check-item.check-ext {
+  padding: 0.35rem 0.7rem;
+  font-size: 0.76rem;
+  border-radius: 10px;
+}
+
+/* Password arsip */
+.password-fields {
+  display: grid;
+  gap: 0.8rem;
+  padding: 1rem;
+  border: 1px dashed var(--color-carbon);
+  border-radius: var(--radius-card);
+  background: var(--color-sky-wash);
+}
+.password-fields > small {
+  font-size: 0.78rem;
+}
+
+.password-fields.password-fields-locked {
+  border-style: solid;
+  background: transparent;
+}
+
+.password-fields-locked p {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
 }
 
 /* Empty state (di dalam tabel maupun panel) */
@@ -2223,6 +2679,7 @@ td.empty-cell:hover {
   .actions,
   .pagination,
   .user-menu,
+  .toast-stack,
   .btn,
   .no-print {
     display: none !important;

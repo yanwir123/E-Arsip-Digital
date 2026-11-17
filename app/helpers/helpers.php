@@ -56,6 +56,47 @@ function redirect(string $path): void
 }
 
 /**
+ * Path halaman sebelumnya (Referer) bila masih di dalam aplikasi.
+ * Mengembalikan string kosong untuk referer luar/tidak valid.
+ */
+function referer_path(): string
+{
+    $ref = (string) ($_SERVER['HTTP_REFERER'] ?? '');
+
+    if ($ref === '') {
+        return '';
+    }
+
+    $refHost  = parse_url($ref, PHP_URL_HOST);
+    $baseHost = (string) parse_url(base_url(), PHP_URL_HOST);
+
+    if ($refHost !== null && $refHost !== '' && strcasecmp($refHost, $baseHost) !== 0) {
+        return '';
+    }
+
+    $path  = (string) (parse_url($ref, PHP_URL_PATH) ?? '');
+    $query = parse_url($ref, PHP_URL_QUERY);
+
+    if ($path === '') {
+        return '';
+    }
+
+    $basePath = rtrim((string) parse_url(base_url(), PHP_URL_PATH), '/');
+
+    if ($basePath !== '' && str_starts_with($path, $basePath)) {
+        $path = substr($path, strlen($basePath));
+    }
+
+    $path = ltrim($path, '/');
+
+    if ($path === '') {
+        return '';
+    }
+
+    return is_string($query) && $query !== '' ? $path . '?' . $query : $path;
+}
+
+/**
  * Kirim header keamanan standar. Dipanggil sekali dari bootstrap
  * sebelum ada output apa pun.
  */
@@ -90,13 +131,18 @@ function send_security_headers(): void
 // ---------------------------------------------------------------------------
 // Flash message (pesan sekali tampil)
 // ---------------------------------------------------------------------------
-function set_flash(string $type, string $message, ?string $title = null): void
+function set_flash(string $type, string $message, ?string $title = null, ?array $details = null): void
 {
-    $_SESSION['_flash'][] = ['type' => $type, 'title' => $title, 'message' => $message];
+    $_SESSION['_flash'][] = [
+        'type'    => $type,
+        'title'   => $title,
+        'message' => $message,
+        'details' => $details,
+    ];
 }
 
 /**
- * @return array<int, array{type:string, title:string, message:string}>
+ * @return array<int, array{type:string, title:string, message:string, details:array<string, string>}>
  */
 function get_flash(): array
 {
@@ -113,6 +159,27 @@ function get_flash(): array
         if (empty($item['title'])) {
             $item['title'] = $titles[$item['type'] ?? ''] ?? 'Informasi';
         }
+
+        // Detail hanya berupa pasangan label => nilai agar aman ditampilkan
+        // sebagai daftar rincian pada kartu notifikasi.
+        $details = $item['details'] ?? [];
+        $clean   = [];
+
+        if (is_array($details)) {
+            foreach ($details as $label => $value) {
+                if (!is_string($label) || $label === '' || !is_scalar($value)) {
+                    continue;
+                }
+
+                $value = trim((string) $value);
+
+                if ($value !== '') {
+                    $clean[$label] = $value;
+                }
+            }
+        }
+
+        $item['details'] = $clean;
     }
     unset($item);
 
@@ -152,6 +219,17 @@ function role_label(string $role): string
 function status_label(string $status): string
 {
     return ARSIP_STATUS[$status] ?? ucfirst($status);
+}
+
+/**
+ * Label jenis berkas untuk rincian notifikasi, mis. "PDF (application/pdf)".
+ */
+function file_type_label(string $mime, string $filename = ''): string
+{
+    $ext   = strtoupper(pathinfo($filename, PATHINFO_EXTENSION));
+    $label = $ext !== '' ? $ext : 'Berkas';
+
+    return $mime !== '' ? $label . ' (' . $mime . ')' : $label;
 }
 
 /**
@@ -392,4 +470,32 @@ function format_size(int $bytes): string
     }
 
     return round($bytes, $i === 0 ? 0 : 1) . ' ' . $units[$i];
+}
+
+/**
+ * Kelompok jenis berkas yang didukung (untuk form folder).
+ *
+ * @return array<string, array<int, string>>
+ */
+function folder_type_groups(): array
+{
+    return \App\Models\Folder::typeGroups();
+}
+
+/**
+ * Ekstensi yang diizinkan pada sebuah folder (kosong = semua jenis).
+ *
+ * @return array<int, string>
+ */
+function folder_allowed_types(array $folder): array
+{
+    return \App\Models\Folder::allowedTypes($folder);
+}
+
+/**
+ * Label jenis berkas folder untuk ditampilkan.
+ */
+function folder_allowed_types_label(array $folder): string
+{
+    return \App\Models\Folder::allowedTypesLabel($folder);
 }

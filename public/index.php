@@ -7,6 +7,7 @@ use App\Controllers\ArsipController;
 use App\Controllers\AuditController;
 use App\Controllers\AuthController;
 use App\Controllers\DashboardController;
+use App\Controllers\FolderController;
 use App\Controllers\ProfileController;
 use App\Controllers\UserController;
 use App\Core\Router;
@@ -53,8 +54,26 @@ $router->get('/arsip/{id}/edit', [ArsipController::class, 'edit']);
 $router->post('/arsip/{id}', [ArsipController::class, 'update']);
 $router->get('/arsip/{id}/preview', [ArsipController::class, 'preview']);
 $router->get('/arsip/{id}/download', [ArsipController::class, 'download']);
+$router->get('/arsip/{id}/unlock', [ArsipController::class, 'unlockForm']);
+$router->post('/arsip/{id}/unlock', [ArsipController::class, 'unlock']);
+$router->get('/arsip/{id}/cek-password', [ArsipController::class, 'cekPasswordForm']);
+$router->post('/arsip/{id}/cek-password', [ArsipController::class, 'cekPassword']);
 $router->get('/arsip/{id}', [ArsipController::class, 'show']);
 $router->post('/arsip/{id}/delete', [ArsipController::class, 'destroy']);
+
+// ---------------------------------------------------------------------------
+// Folder arsip (semua role dapat melihat folder yang diizinkan; hanya
+// admin/developer yang boleh membuat folder dan mengatur kuncinya)
+// ---------------------------------------------------------------------------
+$router->get('/folder', [FolderController::class, 'index']);
+$router->get('/folder/create', [FolderController::class, 'create']);
+$router->post('/folder', [FolderController::class, 'store']);
+$router->get('/folder/{id}/edit', [FolderController::class, 'edit']);
+$router->post('/folder/{id}', [FolderController::class, 'update']);
+$router->post('/folder/{id}/delete', [FolderController::class, 'destroy']);
+$router->get('/folder/{id}/akses', [FolderController::class, 'akses']);
+$router->post('/folder/{id}/akses', [FolderController::class, 'updateAkses']);
+$router->get('/folder/{id}', [FolderController::class, 'show']);
 
 // ---------------------------------------------------------------------------
 // Panel Admin (validasi arsip & pemberian izin akses)

@@ -28,6 +28,121 @@
     });
 
     // ---------------------------------------------------------------------
+    // Notifikasi kartu (toast): hitung mundur 5 detik, tombol OK, dan
+    // panel Detail untuk developer/admin.
+    // ---------------------------------------------------------------------
+    document.querySelectorAll('[data-toast]').forEach(function (toast) {
+        var duration   = parseInt(toast.getAttribute('data-duration'), 10) || 0;
+        var bar        = toast.querySelector('[data-toast-bar]');
+        var progress   = toast.querySelector('.toast-progress');
+        var countdown  = toast.querySelector('[data-toast-countdown]');
+        var detail     = toast.querySelector('[data-toast-detail]');
+        var toggle     = toast.querySelector('[data-toast-toggle]');
+        var stack      = toast.closest('[data-toast-stack]');
+        var remaining  = duration;
+        var lastTs     = null;
+        var rafId      = null;
+        var closed     = false;
+        var hovered    = false;
+        var focused    = false;
+        var detailOpen = false;
+
+        function paused() {
+            return hovered || focused || detailOpen;
+        }
+
+        function paint() {
+            if (bar && duration > 0) {
+                var ratio = Math.max(0, remaining) / duration;
+                bar.style.transform = 'scaleX(' + ratio + ')';
+            }
+            if (countdown && duration > 0) {
+                countdown.textContent = Math.max(0, Math.ceil(remaining / 1000)) + ' detik';
+            }
+        }
+
+        function removeToast() {
+            if (toast.parentNode) { toast.parentNode.removeChild(toast); }
+            if (stack && !stack.querySelector('[data-toast]')) { stack.remove(); }
+        }
+
+        function closeToast() {
+            if (closed) { return; }
+            closed = true;
+            if (rafId) { cancelAnimationFrame(rafId); }
+            toast.classList.add('is-leaving');
+
+            if (reduceMotion) {
+                removeToast();
+            } else {
+                setTimeout(removeToast, 300);
+            }
+        }
+
+        function frame(ts) {
+            if (closed) { return; }
+            if (lastTs === null) { lastTs = ts; }
+            var delta = ts - lastTs;
+            lastTs = ts;
+
+            if (!paused()) {
+                remaining -= delta;
+                paint();
+
+                if (remaining <= 0) {
+                    closeToast();
+                    return;
+                }
+            }
+
+            rafId = requestAnimationFrame(frame);
+        }
+
+        if (duration > 0) {
+            paint();
+            rafId = requestAnimationFrame(frame);
+        } else if (progress) {
+            progress.style.display = 'none';
+        }
+
+        // Jeda hitung mundur agar pengguna sempat membaca / membuka detail.
+        toast.addEventListener('mouseenter', function () { hovered = true; });
+        toast.addEventListener('mouseleave', function () { hovered = false; lastTs = null; });
+        toast.addEventListener('focusin', function () { focused = true; });
+        toast.addEventListener('focusout', function () { focused = false; lastTs = null; });
+
+        toast.querySelectorAll('[data-toast-close]').forEach(function (btn) {
+            btn.addEventListener('click', function (event) {
+                event.preventDefault();
+                closeToast();
+            });
+        });
+
+        toast.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') { closeToast(); }
+        });
+
+        if (toggle && detail) {
+            toggle.addEventListener('click', function () {
+                var willOpen = detail.hasAttribute('hidden');
+
+                if (willOpen) {
+                    detail.removeAttribute('hidden');
+                    detailOpen = true;
+                    toggle.textContent = 'Tutup Detail';
+                    toggle.setAttribute('aria-expanded', 'true');
+                } else {
+                    detail.setAttribute('hidden', '');
+                    detailOpen = false;
+                    lastTs = null;
+                    toggle.textContent = 'Detail';
+                    toggle.setAttribute('aria-expanded', 'false');
+                }
+            });
+        }
+    });
+
+    // ---------------------------------------------------------------------
     // Menu navigasi mobile (hamburger).
     // ---------------------------------------------------------------------
     var navToggle = document.querySelector('[data-nav-toggle]');

@@ -7,6 +7,7 @@ namespace App\Controllers;
 use App\Core\Controller;
 use App\Models\Arsip;
 use App\Models\AuditLog;
+use App\Models\Folder;
 use App\Models\User;
 
 final class ArsipController extends Controller
@@ -34,8 +35,9 @@ final class ArsipController extends Controller
         require_login();
 
         $filters = [
-            'status' => (string) $this->input('status', ''),
-            'q'      => (string) $this->input('q', ''),
+            'status'    => (string) $this->input('status', ''),
+            'q'         => (string) $this->input('q', ''),
+            'folder_id' => (string) $this->input('folder', ''),
         ];
 
         $total     = Arsip::countAccessible(auth_user(), $filters);
@@ -45,6 +47,7 @@ final class ArsipController extends Controller
             'title'           => 'Daftar Arsip',
             'arsip'           => Arsip::listAccessible(auth_user(), $filters, $paginator['per_page'], $paginator['offset']),
             'filters'         => $filters,
+            'folders'         => Folder::listAccessible(auth_user()),
             'paginator'       => $paginator,
             'paginationPath'  => 'arsip',
             'paginationQuery' => $filters,
@@ -56,7 +59,9 @@ final class ArsipController extends Controller
         require_login();
 
         $this->view('arsip/create', [
-            'title' => 'Unggah Arsip',
+            'title'            => 'Unggah Arsip',
+            'folders'          => Folder::listAccessible(auth_user()),
+            'selectedFolderId' => (int) $this->input('folder', 0),
         ]);
     }
 
@@ -69,15 +74,50 @@ final class ArsipController extends Controller
         $kode      = (string) $this->input('kode', '');
         $kategori  = (string) $this->input('kategori', '');
         $deskripsi = (string) $this->input('deskripsi', '');
+        $folderInput = (string) $this->input('folder_id', '');
+        $password  = (string) $this->input('password', '');
+        $passwordConfirm = (string) $this->input('password_confirm', '');
 
-        flash_old(compact('judul', 'kode', 'kategori', 'deskripsi'));
+        flash_old([
+            'judul'     => $judul,
+            'kode'      => $kode,
+            'kategori'  => $kategori,
+            'deskripsi' => $deskripsi,
+            'folder_id' => $folderInput,
+        ]);
 
         if ($judul === '') {
             set_flash('error', 'Judul arsip belum diisi. Silakan lengkapi kolom judul sebelum melanjutkan.');
             redirect('arsip/create');
         }
 
+        $passwordHash = null;
+
+        if ($password !== '') {
+            $passwordError = $this->validateNewPassword($password, $passwordConfirm);
+
+            if ($passwordError !== null) {
+                set_flash('error', $passwordError);
+                redirect('arsip/create');
+            }
+
+            $passwordHash = password_hash($password, PASSWORD_DEFAULT);
+        }
+
         try {
+            $folderId = $this->resolveFolderId($this->input('folder_id', 0));
+        } catch (\RuntimeException $e) {
+            set_flash('error', $e->getMessage());
+            redirect('arsip/create');
+        }
+
+        $folder = $folderId !== null ? Folder::find($folderId) : null;
+
+        try {
+            if ((int) ($_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+                $this->assertFolderAcceptsFile($folder, (string) ($_FILES['file']['name'] ?? ''));
+            }
+
             $file = $this->storeUploadedFile($_FILES['file'] ?? []);
         } catch (\Throwable $e) {
             set_flash('error', $e->getMessage());
@@ -89,6 +129,8 @@ final class ArsipController extends Controller
             'judul'       => $judul,
             'deskripsi'   => $deskripsi,
             'kategori'    => $kategori,
+            'folder_id'   => $folderId,
+            'password_hash' => $passwordHash,
             'file_path'   => $file['path'],
             'file_asli'   => $file['asli'],
             'file_tipe'   => $file['tipe'],
@@ -96,11 +138,46 @@ final class ArsipController extends Controller
             'uploader_id' => (int) auth_user()['id'],
         ]);
 
-        audit_log('upload_arsip', 'arsip', $id, 'Mengunggah arsip: ' . $judul);
+        $folder = $folderId !== null ? Folder::find($folderId) : null;
+
+        audit_log(
+            'upload_arsip',
+            'arsip',
+            $id,
+            'Mengunggah arsip: ' . $judul
+                . ' | Berkas: ' . $file['asli']
+                . ' (' . file_type_label($file['tipe'], $file['asli']) . ', ' . format_size($file['ukuran']) . ')'
+                . ' | Folder: ' . ($folder['nama'] ?? 'Tanpa folder')
+        );
 
         clear_old();
-        set_flash('success', 'Arsip berhasil diunggah. Dokumen Anda kini menunggu proses validasi oleh administrator.');
-        redirect('arsip/' . $id);
+
+        $uploader = auth_user();
+        $waktu    = date('d-m-Y H:i:s');
+
+        set_flash(
+            'success',
+            'Arsip berhasil diunggah. Dokumen Anda kini menunggu proses validasi oleh administrator.',
+            null,
+            [
+                'Waktu unggah'  => $waktu,
+                'ID arsip'      => '#' . $id,
+                'Judul arsip'   => $judul,
+                'Jenis berkas'  => file_type_label($file['tipe'], $file['asli']),
+                'Nama berkas'   => $file['asli'],
+                'Ukuran berkas' => format_size($file['ukuran']),
+                'Folder'        => $folder['nama'] ?? 'Tanpa folder',
+                'Diunggah oleh' => $uploader['nama'] . ' (@' . $uploader['username'] . ')',
+                'Peran / akses' => role_label($uploader['role']),
+                'Alamat IP'     => client_ip_label(),
+                'Perangkat'     => user_agent_info() ?: 'Tidak terdeteksi',
+                'Status arsip'  => status_label(ARSIP_PENDING),
+            ]
+        );
+
+        // Bila diunggah ke sebuah folder, kembalikan pengguna ke folder itu
+        // agar arsip yang baru masuk langsung terlihat di tempatnya.
+        redirect($folderId !== null ? 'folder/' . $folderId : 'arsip/' . $id);
     }
 
     public function edit(string $id): void
@@ -119,9 +196,26 @@ final class ArsipController extends Controller
             redirect('arsip/' . $arsip['id']);
         }
 
+        $folders = Folder::listAccessible(auth_user());
+
+        // Sertakan folder saat ini agar pemilik tetap dapat mempertahankan
+        // folder lama meskipun aksesnya sudah dicabut.
+        if (!empty($arsip['folder_id'])) {
+            $ids = array_map(static fn (array $folder): int => (int) $folder['id'], $folders);
+
+            if (!in_array((int) $arsip['folder_id'], $ids, true)) {
+                $currentFolder = Folder::find((int) $arsip['folder_id']);
+
+                if ($currentFolder !== null) {
+                    $folders[] = $currentFolder;
+                }
+            }
+        }
+
         $this->view('arsip/edit', [
-            'title' => 'Ubah Arsip',
-            'arsip' => $arsip,
+            'title'   => 'Ubah Arsip',
+            'arsip'   => $arsip,
+            'folders' => $folders,
         ]);
     }
 
@@ -147,19 +241,84 @@ final class ArsipController extends Controller
         $kategori  = (string) $this->input('kategori', '');
         $deskripsi = (string) $this->input('deskripsi', '');
 
-        flash_old(compact('judul', 'kode', 'kategori', 'deskripsi'));
+        flash_old([
+            'judul'     => $judul,
+            'kode'      => $kode,
+            'kategori'  => $kategori,
+            'deskripsi' => $deskripsi,
+            'folder_id' => (string) $this->input('folder_id', ''),
+        ]);
 
         if ($judul === '') {
             set_flash('error', 'Judul arsip belum diisi. Silakan lengkapi kolom judul sebelum melanjutkan.');
             redirect('arsip/' . $arsip['id'] . '/edit');
         }
 
+        $password        = '';
+        $passwordConfirm = '';
+        $removePassword  = false;
+        $passwordChanged = false;
+        $newPasswordHash = null;
+
+        // Password hanya boleh diubah oleh pengunggah, admin, dan developer.
+        // Anggota folder lain tetap boleh mengedit data arsip, tetapi bukan password.
+        if (can_manage_arsip_password($arsip)) {
+            $password        = (string) $this->input('password', '');
+            $passwordConfirm = (string) $this->input('password_confirm', '');
+            $removePassword  = isset($_POST['hapus_password']);
+
+            if ($removePassword) {
+                $passwordChanged = arsip_has_password($arsip);
+            } elseif ($password !== '') {
+                $passwordError = $this->validateNewPassword($password, $passwordConfirm);
+
+                if ($passwordError !== null) {
+                    set_flash('error', $passwordError);
+                    redirect('arsip/' . $arsip['id'] . '/edit');
+                }
+
+                $newPasswordHash = password_hash($password, PASSWORD_DEFAULT);
+                $passwordChanged = true;
+            }
+        } elseif (
+            (string) $this->input('password', '') !== ''
+            || (string) $this->input('password_confirm', '') !== ''
+            || isset($_POST['hapus_password'])
+        ) {
+            set_flash(
+                'error',
+                'Hanya pengunggah arsip, admin, atau developer yang dapat mengubah password arsip ini.'
+            );
+            redirect('arsip/' . $arsip['id'] . '/edit');
+        }
+
+        try {
+            $folderId = $this->resolveFolderId($this->input('folder_id', 0), $arsip);
+        } catch (\RuntimeException $e) {
+            set_flash('error', $e->getMessage());
+            redirect('arsip/' . $arsip['id'] . '/edit');
+        }
+
+        $folder = $folderId !== null ? Folder::find($folderId) : null;
+
         // Ganti berkas hanya bila user memilih file baru.
         $newFile = null;
 
         if (isset($_FILES['file']) && (int) ($_FILES['file']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
             try {
+                if ((int) $_FILES['file']['error'] === UPLOAD_ERR_OK) {
+                    $this->assertFolderAcceptsFile($folder, (string) ($_FILES['file']['name'] ?? ''));
+                }
+
                 $newFile = $this->storeUploadedFile($_FILES['file']);
+            } catch (\Throwable $e) {
+                set_flash('error', $e->getMessage());
+                redirect('arsip/' . $arsip['id'] . '/edit');
+            }
+        } else {
+            try {
+                // Memindahkan arsip ke folder juga harus sesuai jenis berkas folder.
+                $this->assertFolderAcceptsFile($folder, (string) $arsip['file_asli']);
             } catch (\Throwable $e) {
                 set_flash('error', $e->getMessage());
                 redirect('arsip/' . $arsip['id'] . '/edit');
@@ -181,8 +340,21 @@ final class ArsipController extends Controller
         if ($deskripsi !== (string) ($arsip['deskripsi'] ?? '')) {
             $perubahan[] = 'deskripsi diperbarui';
         }
+        $folderLama = !empty($arsip['folder_id']) ? (int) $arsip['folder_id'] : null;
+
+        if ($folderId !== $folderLama) {
+            $folderBaru = $folderId !== null ? Folder::find($folderId) : null;
+            $perubahan[] = $folderId !== null
+                ? 'dipindahkan ke folder "' . ($folderBaru['nama'] ?? ('#' . $folderId)) . '"'
+                : 'dikeluarkan dari folder';
+        }
         if ($newFile !== null) {
             $perubahan[] = 'berkas/file diganti';
+        }
+        if ($removePassword && arsip_has_password($arsip)) {
+            $perubahan[] = 'password akses dihapus';
+        } elseif ($password !== '') {
+            $perubahan[] = 'password akses diperbarui';
         }
 
         if ($perubahan === []) {
@@ -196,7 +368,16 @@ final class ArsipController extends Controller
             'judul'     => $judul,
             'deskripsi' => $deskripsi,
             'kategori'  => $kategori,
+            'folder_id' => $folderId,
         ], $newFile);
+
+        if ($passwordChanged) {
+            Arsip::setPassword((int) $arsip['id'], $newPasswordHash);
+
+            // Password berubah: cabut grant pada sesi ini. Grant di sesi lain
+            // otomatis batal karena sidik jari password tidak lagi cocok.
+            arsip_lock((int) $arsip['id']);
+        }
 
         // Hapus berkas lama setelah penggantian berhasil.
         if ($newFile !== null) {
@@ -275,6 +456,10 @@ final class ArsipController extends Controller
             redirect('arsip');
         }
 
+        if (arsip_password_required($arsip, 'view')) {
+            redirect($this->unlockUrl((int) $arsip['id'], 'show', $this->resolveUnlockBack($arsip)));
+        }
+
         // Jangan catat "lihat_arsip" saat pengguna hanya berpindah halaman atau
         // memfilter histori. Jika tidak, total dan urutan histori berubah
         // setiap kali paginasi diklik.
@@ -333,6 +518,261 @@ final class ArsipController extends Controller
 
     }
 
+    public function unlockForm(string $id): void
+    {
+        require_login();
+
+        $arsip = Arsip::find((int) $id);
+
+        if (!$arsip) {
+            http_response_code(404);
+            $this->view('errors/404', ['title' => 'Tidak Ditemukan'], '');
+            return;
+        }
+
+        if (!can_access_arsip($arsip)) {
+            set_flash('error', 'Anda tidak memiliki izin untuk membuka arsip ini.');
+            redirect('arsip');
+        }
+
+        $next  = $this->resolveUnlockNext((string) $this->input('next', ''));
+        $scope = $next === 'download' ? 'download' : 'view';
+        $back  = $this->resolveUnlockBack($arsip);
+
+        if (!arsip_password_required($arsip, $scope)) {
+            redirect($this->unlockTarget((int) $arsip['id'], $next));
+        }
+
+        $this->view('arsip/unlock', [
+            'title' => 'Buka Arsip',
+            'arsip' => $arsip,
+            'next'  => $next,
+            'scope' => $scope,
+            'back'  => $back,
+        ]);
+    }
+
+    public function unlock(string $id): void
+    {
+        require_login();
+        verify_csrf();
+
+        $arsip = Arsip::find((int) $id);
+
+        if (!$arsip) {
+            set_flash('error', 'Arsip yang Anda maksud tidak ditemukan.');
+            redirect('arsip');
+        }
+
+        if (!can_access_arsip($arsip)) {
+            set_flash('error', 'Anda tidak memiliki izin untuk membuka arsip ini.');
+            redirect('arsip');
+        }
+
+        $next  = $this->resolveUnlockNext((string) $this->input('next', ''));
+        $scope = $next === 'download' ? 'download' : 'view';
+        $back  = $this->resolveUnlockBack($arsip);
+
+        if (!arsip_password_required($arsip, $scope)) {
+            redirect($this->unlockTarget((int) $arsip['id'], $next));
+        }
+
+        if (arsip_unlock_attempts((int) $arsip['id']) >= ARSIP_UNLOCK_MAX_ATTEMPTS) {
+            set_flash('error', 'Terlalu banyak percobaan password. Silakan coba lagi beberapa menit kemudian.');
+            redirect($this->unlockUrl((int) $arsip['id'], $next, $back));
+        }
+
+        $password = (string) $this->input('password', '');
+
+        if (!password_verify($password, (string) $arsip['password_hash'])) {
+            $attempts = arsip_register_failed_unlock((int) $arsip['id']);
+            $left     = max(0, ARSIP_UNLOCK_MAX_ATTEMPTS - $attempts);
+
+            audit_log(
+                'gagal_buka_arsip',
+                'arsip',
+                (int) $arsip['id'],
+                'Percobaan membuka arsip dengan password salah: ' . $arsip['judul']
+            );
+
+            set_flash('error', 'Password arsip salah. Sisa percobaan: ' . $left . '.');
+            redirect($this->unlockUrl((int) $arsip['id'], $next, $back));
+        }
+
+        arsip_unlock((int) $arsip['id'], $scope, arsip_password_fingerprint($arsip));
+
+        audit_log('buka_arsip', 'arsip', (int) $arsip['id'], 'Membuka arsip dengan password: ' . $arsip['judul']);
+
+        redirect($this->unlockTarget((int) $arsip['id'], $next));
+    }
+
+    private function resolveUnlockNext(string $next): string
+    {
+        return in_array($next, ['download', 'preview'], true) ? $next : 'show';
+    }
+
+    private function unlockTarget(int $arsipId, string $next): string
+    {
+        return match ($next) {
+            'download' => 'arsip/' . $arsipId . '/download',
+            'preview'  => 'arsip/' . $arsipId . '/preview',
+            default    => 'arsip/' . $arsipId,
+        };
+    }
+
+    /**
+     * URL form password arsip beserta parameter next & back.
+     */
+    private function unlockUrl(int $arsipId, string $next, string $back = ''): string
+    {
+        $query = [];
+
+        if ($next !== 'show') {
+            $query['next'] = $next;
+        }
+
+        if ($back !== '') {
+            $query['back'] = $back;
+        }
+
+        return 'arsip/' . $arsipId . '/unlock'
+            . ($query === [] ? '' : '?' . http_build_query($query));
+    }
+
+    /**
+     * Tujuan tombol "Kembali" pada form password: halaman sebelumnya
+     * (folder, daftar arsip, atau detail) — bukan selalu daftar arsip.
+     */
+    private function resolveUnlockBack(array $arsip, string $fallback = ''): string
+    {
+        $back = $this->sanitizeBackPath((string) $this->input('back', ''));
+
+        if ($back === '') {
+            $back = $this->sanitizeBackPath(referer_path());
+        }
+
+        if ($back !== '') {
+            return $back;
+        }
+
+        if ($fallback !== '') {
+            return $fallback;
+        }
+
+        if (!empty($arsip['folder_id'])) {
+            return 'folder/' . (int) $arsip['folder_id'];
+        }
+
+        return 'arsip';
+    }
+
+    /**
+     * Hanya izinkan path internal aplikasi; tolak URL luar, traversal,
+     * dan halaman form/berkas arsip itu sendiri.
+     */
+    private function sanitizeBackPath(string $path): string
+    {
+        $path = trim($path);
+
+        if ($path === '' || preg_match('#[\x00-\x1F\x7F\\\\]#', $path)) {
+            return '';
+        }
+
+        if (
+            preg_match('#^[a-z][a-z0-9+.-]*:#i', $path)
+            || str_starts_with($path, '//')
+        ) {
+            return '';
+        }
+
+        $path = ltrim($path, '/');
+
+        if ($path === '' || str_contains($path, '..')) {
+            return '';
+        }
+
+        if (preg_match('#^arsip/\d+/(unlock|download|preview)([/?]|$)#', $path)) {
+            return '';
+        }
+
+        if (!preg_match('#^(arsip|folder|dashboard|profil|notifikasi|admin)([/?]|$)#', $path)) {
+            return '';
+        }
+
+        return $path;
+    }
+
+    /**
+     * Form cek password arsip (khusus admin & developer).
+     */
+    public function cekPasswordForm(string $id): void
+    {
+        require_role(ROLE_ADMIN);
+
+        $arsip = Arsip::find((int) $id);
+
+        if (!$arsip) {
+            http_response_code(404);
+            $this->view('errors/404', ['title' => 'Tidak Ditemukan'], '');
+            return;
+        }
+
+        $this->view('arsip/cek_password', [
+            'title' => 'Cek Password Arsip',
+            'arsip' => $arsip,
+        ]);
+    }
+
+    /**
+     * Verifikasi password arsip tanpa menampilkan password aslinya.
+     *
+     * Password disimpan sebagai hash bcrypt sehingga tidak dapat dibaca
+     * kembali. Admin/developer dapat memverifikasi password yang diinginkan
+     * lewat form ini.
+     */
+    public function cekPassword(string $id): void
+    {
+        require_role(ROLE_ADMIN);
+        verify_csrf();
+
+        $arsip = Arsip::find((int) $id);
+
+        if (!$arsip) {
+            set_flash('error', 'Arsip yang Anda maksud tidak ditemukan.');
+            redirect('arsip');
+        }
+
+        if (!arsip_has_password($arsip)) {
+            set_flash('info', 'Arsip ini tidak memiliki password.');
+            redirect('arsip/' . $arsip['id']);
+        }
+
+        $password = (string) $this->input('password', '');
+
+        if ($password === '') {
+            set_flash('error', 'Masukkan password yang ingin dicek terlebih dahulu.');
+            redirect('arsip/' . $arsip['id'] . '/cek-password');
+        }
+
+        $cocok = password_verify($password, (string) $arsip['password_hash']);
+
+        audit_log(
+            'cek_password_arsip',
+            'arsip',
+            (int) $arsip['id'],
+            'Mengecek password arsip: ' . $arsip['judul']
+                . ' | Hasil: ' . ($cocok ? 'COCOK' : 'TIDAK COCOK')
+        );
+
+        if ($cocok) {
+            set_flash('success', 'Password yang dimasukkan COCOK dengan password arsip ini.');
+        } else {
+            set_flash('error', 'Password yang dimasukkan TIDAK cocok dengan password arsip ini.');
+        }
+
+        redirect('arsip/' . $arsip['id'] . '/cek-password');
+    }
+
     public function download(string $id): void
     {
         require_login();
@@ -344,6 +784,10 @@ final class ArsipController extends Controller
             exit('Akses ditolak.');
         }
 
+        if (arsip_password_required($arsip, 'download')) {
+            redirect($this->unlockUrl((int) $arsip['id'], 'download', $this->resolveUnlockBack($arsip)));
+        }
+
         $path = UPLOAD_PATH . '/' . $arsip['file_path'];
 
         if (!is_file($path)) {
@@ -351,12 +795,20 @@ final class ArsipController extends Controller
             exit('File tidak ditemukan di server.');
         }
 
+        // Keamanan: unduhan mengonsumsi grant password untuk arsip ini dan
+        // merotasi ID sesi. Unduhan berikutnya wajib memasukkan password lagi,
+        // dan cookie lama tidak dapat dipakai ulang (anti replay).
+        arsip_lock((int) $arsip['id']);
+        arsip_rotate_session();
+
         audit_log('unduh_arsip', 'arsip', (int) $arsip['id'], 'Mengunduh arsip: ' . $arsip['judul']);
 
         // Nama unduhan diamankan dari header injection & karakter non-ASCII.
         $namaAsli = basename((string) $arsip['file_asli']);
         $namaAman = str_replace(['"', '\\', "\r", "\n"], '_', (string) preg_replace('/[^\x20-\x7E]/', '_', $namaAsli));
 
+        header('Cache-Control: no-store, private, max-age=0');
+        header('Pragma: no-cache');
         header('Content-Type: ' . $arsip['file_tipe']);
         header('Content-Length: ' . filesize($path));
         header('Content-Disposition: attachment; filename="' . $namaAman . '"; filename*=UTF-8\'\'' . rawurlencode($namaAsli));
@@ -376,6 +828,10 @@ final class ArsipController extends Controller
             exit('Akses ditolak.');
         }
 
+        if (arsip_password_required($arsip, 'view')) {
+            redirect($this->unlockUrl((int) $arsip['id'], 'preview', $this->resolveUnlockBack($arsip)));
+        }
+
         $path = UPLOAD_PATH . '/' . $arsip['file_path'];
 
         if (!is_file($path)) {
@@ -391,6 +847,8 @@ final class ArsipController extends Controller
         header_remove('Content-Security-Policy');
         header("Content-Security-Policy: frame-ancestors 'self'");
         header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: no-store, private, max-age=0');
+        header('Pragma: no-cache');
 
         // Nama file diamankan dari header injection & karakter non-ASCII.
         $namaAsli = basename((string) $arsip['file_asli']);
@@ -424,15 +882,9 @@ final class ArsipController extends Controller
         $isOwner = (int) $arsip['uploader_id'] === (int) $user['id'];
         $isAdmin = in_array($user['role'], [ROLE_DEVELOPER, ROLE_ADMIN], true);
 
-        if (!$isAdmin && !$isOwner) {
+        if (!can_manage_arsip($arsip)) {
             set_flash('error', 'Anda tidak memiliki hak akses untuk menghapus arsip ini.');
             redirect('arsip');
-        }
-
-        // Pemilik hanya boleh menghapus arsip yang belum disetujui.
-        if (!$isAdmin && $arsip['status'] === ARSIP_APPROVED) {
-            set_flash('error', 'Arsip yang telah disetujui tidak dapat dihapus secara mandiri. Silakan hubungi administrator untuk proses penghapusan.');
-            redirect('arsip/' . $arsip['id']);
         }
 
         $file = UPLOAD_PATH . '/' . $arsip['file_path'];
@@ -445,7 +897,20 @@ final class ArsipController extends Controller
         $alasanHapus = (string) $this->input('alasan_hapus', 'Tidak ada keterangan');
 
         Arsip::delete((int) $arsip['id']);
-        audit_log('hapus_arsip', 'arsip', (int) $arsip['id'], 'Menghapus arsip: ' . $arsip['judul']);
+        audit_log(
+            'hapus_arsip',
+            'arsip',
+            (int) $arsip['id'],
+            'Menghapus arsip: ' . $arsip['judul']
+                . ' | Berkas: ' . $arsip['file_asli']
+                . ' (' . file_type_label((string) $arsip['file_tipe'], (string) $arsip['file_asli'])
+                . ', ' . format_size((int) $arsip['file_ukuran']) . ')'
+                . ' | Status terakhir: ' . status_label((string) $arsip['status'])
+                . ' | Folder: ' . ($arsip['folder_nama'] ?? 'Tanpa folder')
+                . ' | Akses: ' . role_label($admin['role'])
+                . ($isAdmin ? ' (akses penuh)' : ($isOwner ? ' (pemilik arsip)' : ' (anggota folder)'))
+                . ' | Keterangan: ' . $alasanHapus
+        );
 
         // Notifikasi ke pemilik arsip (bila yang menghapus bukan dirinya sendiri).
         if ($uploader && (int) $uploader['id'] !== (int) $user['id']) {
@@ -475,8 +940,112 @@ final class ArsipController extends Controller
             );
         }
 
-        set_flash('success', 'Arsip berhasil dihapus dari sistem.');
+        set_flash(
+            'success',
+            'Arsip berhasil dihapus dari sistem.',
+            null,
+            [
+                'Waktu penghapusan' => date('d-m-Y H:i:s'),
+                'ID arsip'          => '#' . $arsip['id'],
+                'Judul arsip'       => $arsip['judul'],
+                'Jenis berkas'      => file_type_label((string) $arsip['file_tipe'], (string) $arsip['file_asli']),
+                'Nama berkas'       => $arsip['file_asli'],
+                'Ukuran berkas'     => format_size((int) $arsip['file_ukuran']),
+                'Status terakhir'   => status_label((string) $arsip['status']),
+                'Folder'            => $arsip['folder_nama'] ?? 'Tanpa folder',
+                'Dihapus oleh'      => $admin['nama'] . ' (@' . $admin['username'] . ')',
+                'Peran / akses'     => role_label($admin['role']) . ' — ' . ($isAdmin ? 'akses penuh' : 'pemilik arsip'),
+                'Alamat IP'         => client_ip_label(),
+                'Perangkat'         => user_agent_info() ?: 'Tidak terdeteksi',
+                'Keterangan'        => $alasanHapus,
+            ]
+        );
+
         redirect('arsip');
+    }
+
+    /**
+     * Validasi folder tujuan arsip. Mengembalikan null bila tanpa folder.
+     *
+     * @throws \RuntimeException bila folder tidak ada / tidak boleh diakses
+     */
+    private function resolveFolderId(mixed $raw, ?array $currentArsip = null): ?int
+    {
+        $folderId = (int) $raw;
+
+        if ($folderId <= 0) {
+            return null;
+        }
+
+        // Pemilik boleh mempertahankan folder lamanya meskipun aksesnya sudah
+        // dicabut, selama tidak memindahkan arsip ke folder lain.
+        if (
+            $currentArsip !== null
+            && !empty($currentArsip['folder_id'])
+            && (int) $currentArsip['folder_id'] === $folderId
+        ) {
+            return $folderId;
+        }
+
+        $folder = Folder::find($folderId);
+
+        if ($folder === null) {
+            throw new \RuntimeException('Folder yang dipilih tidak ditemukan. Silakan pilih folder lain.');
+        }
+
+        if (!can_access_folder($folder)) {
+            throw new \RuntimeException('Anda tidak memiliki akses ke folder yang dipilih. Silakan hubungi administrator.');
+        }
+
+        return (int) $folder['id'];
+    }
+
+    /**
+     * Validasi password arsip baru. Mengembalikan pesan error atau null.
+     */
+    private function validateNewPassword(string $password, string $confirm): ?string
+    {
+        if (strlen($password) < 6) {
+            return 'Password arsip minimal 6 karakter.';
+        }
+
+        if (strlen($password) > 72) {
+            return 'Password arsip maksimal 72 karakter.';
+        }
+
+        if (!hash_equals($password, $confirm)) {
+            return 'Konfirmasi password tidak sama. Silakan periksa kembali.';
+        }
+
+        return null;
+    }
+
+    /**
+     * Pastikan folder menerima jenis berkas tertentu.
+     *
+     * @throws \RuntimeException bila jenis berkas tidak diizinkan folder
+     */
+    private function assertFolderAcceptsFile(?array $folder, string $filename): void
+    {
+        if ($folder === null) {
+            return;
+        }
+
+        $allowed = Folder::allowedTypes($folder);
+
+        if ($allowed === []) {
+            return;
+        }
+
+        $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+
+        if (!in_array($ext, $allowed, true)) {
+            throw new \RuntimeException(
+                'Folder "' . $folder['nama'] . '" hanya menerima berkas '
+                . strtoupper(implode(', ', $allowed))
+                . '. Berkas .' . ($ext !== '' ? $ext : '?') . ' tidak diizinkan.'
+            );
+        }
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Core\Database;
 use App\Models\Ban;
+use App\Models\Folder;
 use App\Models\LoginAttempt;
 
 /**
@@ -269,8 +270,13 @@ function sees_all_arsip(array $user): bool
 /**
  * Cek izin membaca sebuah arsip:
  * - Developer & Admin: selalu boleh.
- * - Pengunggah: boleh melihat arsipnya sendiri.
- * - Pengguna lain: hanya bila terdaftar di tabel arsip_akses.
+ * - Folder terkunci: hanya pengguna yang diberi akses folder (termasuk
+ *   pengunggah selama aksesnya masih berlaku). Bila akses dicabut, arsip di
+ *   folder terkunci tidak lagi terlihat walau pengguna itu yang mengunggah.
+ * - Folder publik: arsip yang sudah disetujui boleh dilihat semua pengguna;
+ *   arsip yang belum disetujui hanya pengunggahnya.
+ * - Tanpa folder: pengunggah selalu boleh, pengguna lain bila arsip sudah
+ *   disetujui dan terdaftar di tabel arsip_akses.
  */
 function can_access_arsip(array $arsip): bool
 {
@@ -284,10 +290,33 @@ function can_access_arsip(array $arsip): bool
         return true;
     }
 
+    $folder = !empty($arsip['folder_id'])
+        ? Folder::find((int) $arsip['folder_id'])
+        : null;
+
+    // Folder terkunci: seluruh isi folder mengikuti izin folder. Ini juga
+    // berlaku untuk pengunggah agar arsip tidak lagi terlihat setelah izinnya
+    // dicabut.
+    if ($folder !== null && (int) $folder['is_locked'] === 1) {
+        return Folder::hasAccess((int) $folder['id'], (int) $user['id']);
+    }
+
+    // Folder publik / tanpa folder: pengunggah boleh melihat arsipnya sendiri.
     if ((int) $arsip['uploader_id'] === (int) $user['id']) {
         return true;
     }
 
+    // Folder publik: arsip yang sudah disetujui terbuka untuk semua pengguna.
+    if ($folder !== null && (string) ($arsip['status'] ?? '') === ARSIP_APPROVED) {
+        return true;
+    }
+
+    // Arsip di dalam folder hanya memakai izin folder, bukan izin arsip.
+    if ($folder !== null) {
+        return false;
+    }
+
+    // Izin akses arsip eksplisit (arsip di luar folder).
     $stmt = Database::run(
         'SELECT 1 FROM arsip_akses WHERE arsip_id = :arsip_id AND user_id = :user_id LIMIT 1',
         ['arsip_id' => (int) $arsip['id'], 'user_id' => (int) $user['id']]
@@ -297,9 +326,251 @@ function can_access_arsip(array $arsip): bool
 }
 
 /**
+ * Cek apakah pengguna boleh membuka sebuah folder.
+ */
+function can_access_folder(array $folder): bool
+{
+    $user = auth_user();
+
+    if ($user === null) {
+        return false;
+    }
+
+    return Folder::canAccess($folder, $user);
+}
+
+/**
+ * Apakah arsip ini dilindungi password?
+ */
+function arsip_has_password(array $arsip): bool
+{
+    return !empty($arsip['password_hash']);
+}
+
+/**
+ * Normalisasi scope grant password arsip.
+ *
+ * - view     : membuka detail & pratinjau
+ * - download : mengunduh berkas
+ */
+function arsip_unlock_scope(string $scope): string
+{
+    return $scope === 'download' ? 'download' : 'view';
+}
+
+/**
+ * Hapus grant password arsip. Bila $scope null, hapus semua scope.
+ */
+function arsip_forget_unlock(int $arsipId, ?string $scope = null): void
+{
+    if ($scope === null) {
+        unset($_SESSION['arsip_unlocked'][$arsipId]);
+        return;
+    }
+
+    unset($_SESSION['arsip_unlocked'][$arsipId][arsip_unlock_scope($scope)]);
+
+    if (
+        empty($_SESSION['arsip_unlocked'][$arsipId])
+        || !is_array($_SESSION['arsip_unlocked'][$arsipId])
+    ) {
+        unset($_SESSION['arsip_unlocked'][$arsipId]);
+    }
+}
+
+/**
+ * Sidik jari password arsip. Dipakai agar grant lama otomatis batal
+ * ketika password arsip diganti.
+ */
+function arsip_password_fingerprint(array $arsip): string
+{
+    return hash('sha256', (string) ($arsip['password_hash'] ?? ''));
+}
+
+/**
+ * Apakah arsip sudah dibuka (password dimasukkan) pada sesi ini?
+ *
+ * Grant berlaku untuk pengguna yang sama, per scope, dan kedaluwarsa
+ * setelah ARSIP_UNLOCK_TTL detik.
+ */
+function arsip_unlocked(int $arsipId, string $scope = 'view', string $fingerprint = ''): bool
+{
+    $scope  = arsip_unlock_scope($scope);
+    $grants = $_SESSION['arsip_unlocked'][$arsipId] ?? null;
+
+    if (!is_array($grants)) {
+        unset($_SESSION['arsip_unlocked'][$arsipId]);
+        return false;
+    }
+
+    // Struktur grant lama (sebelum ada scope) tidak berlaku lagi.
+    if (isset($grants['at'])) {
+        unset($_SESSION['arsip_unlocked'][$arsipId]);
+        return false;
+    }
+
+    $grant = $grants[$scope] ?? null;
+
+    if (!is_array($grant) || empty($grant['at'])) {
+        arsip_forget_unlock($arsipId, $scope);
+        return false;
+    }
+
+    $uid = (int) ($_SESSION['user_id'] ?? 0);
+
+    if (
+        (int) ($grant['uid'] ?? 0) !== $uid
+        || (time() - (int) $grant['at']) > ARSIP_UNLOCK_TTL
+        || (
+            $fingerprint !== ''
+            && !hash_equals((string) ($grant['ph'] ?? ''), $fingerprint)
+        )
+    ) {
+        arsip_forget_unlock($arsipId, $scope);
+        return false;
+    }
+
+    return true;
+}
+
+/**
+ * Apakah pengguna saat ini wajib memasukkan password untuk membuka arsip?
+ * Pengunggah dan admin/developer tidak perlu memasukkan password.
+ *
+ * @param string $scope 'view' untuk detail/pratinjau, 'download' untuk unduhan
+ */
+function arsip_password_required(array $arsip, string $scope = 'view'): bool
+{
+    if (!arsip_has_password($arsip)) {
+        return false;
+    }
+
+    $user = auth_user();
+
+    if ($user === null) {
+        return true;
+    }
+
+    if (sees_all_arsip($user)) {
+        return false;
+    }
+
+    if ((int) $arsip['uploader_id'] === (int) $user['id']) {
+        return false;
+    }
+
+    return !arsip_unlocked((int) $arsip['id'], $scope, arsip_password_fingerprint($arsip));
+}
+
+/**
+ * Apakah pengguna boleh mengubah / menghapus password arsip?
+ *
+ * Hanya pengunggah arsip, admin, dan developer. Anggota folder lain boleh
+ * mengedit data arsip, tetapi tidak boleh menyentuh password.
+ */
+function can_manage_arsip_password(array $arsip): bool
+{
+    $user = auth_user();
+
+    if ($user === null) {
+        return false;
+    }
+
+    if (in_array($user['role'], [ROLE_DEVELOPER, ROLE_ADMIN], true)) {
+        return true;
+    }
+
+    return (int) $arsip['uploader_id'] === (int) $user['id'];
+}
+
+/**
+ * Tandai arsip sudah dibuka untuk satu scope pada sesi ini.
+ *
+ * Grant disimpan per scope sehingga membuka detail ("view") tidak otomatis
+ * mengizinkan unduhan ("download").
+ */
+function arsip_unlock(int $arsipId, string $scope = 'view', string $fingerprint = ''): void
+{
+    $scope = arsip_unlock_scope($scope);
+    $uid   = (int) ($_SESSION['user_id'] ?? 0);
+
+    $grants = $_SESSION['arsip_unlocked'][$arsipId] ?? [];
+    if (!is_array($grants) || isset($grants['at'])) {
+        $grants = [];
+    }
+
+    $grants[$scope] = [
+        'at'  => time(),
+        'uid' => $uid,
+        'ph'  => $fingerprint,
+    ];
+
+    $_SESSION['arsip_unlocked'][$arsipId] = $grants;
+    unset($_SESSION['arsip_unlock_attempts'][$arsipId]);
+
+    // Rotasi ID sesi setelah password benar agar cookie lama tidak dapat
+    // dipakai ulang (anti session fixation / replay).
+    arsip_rotate_session();
+}
+
+/**
+ * Cabut grant akses password untuk satu arsip pada sesi ini.
+ */
+function arsip_lock(int $arsipId): void
+{
+    unset($_SESSION['arsip_unlocked'][$arsipId]);
+}
+
+/**
+ * Rotasi ID sesi tanpa menghapus data sesi.
+ * Cookie lama otomatis tidak berlaku setelah ini.
+ */
+function arsip_rotate_session(): void
+{
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_regenerate_id(true);
+    }
+}
+
+/**
+ * Catat percobaan password salah dan kembalikan jumlah percobaan terakhir.
+ */
+function arsip_register_failed_unlock(int $arsipId): int
+{
+    $now      = time();
+    $attempts = $_SESSION['arsip_unlock_attempts'][$arsipId] ?? [];
+    $attempts = array_values(array_filter(
+        is_array($attempts) ? $attempts : [],
+        static fn ($ts): bool => is_int($ts) && ($now - $ts) < ARSIP_UNLOCK_LOCKOUT_SECONDS
+    ));
+
+    $attempts[] = $now;
+    $_SESSION['arsip_unlock_attempts'][$arsipId] = $attempts;
+
+    return count($attempts);
+}
+
+/**
+ * Jumlah percobaan password dalam ARSIP_UNLOCK_LOCKOUT_SECONDS terakhir.
+ */
+function arsip_unlock_attempts(int $arsipId): int
+{
+    $now      = time();
+    $attempts = $_SESSION['arsip_unlock_attempts'][$arsipId] ?? [];
+    $attempts = is_array($attempts) ? $attempts : [];
+
+    return count(array_filter(
+        $attempts,
+        static fn ($ts): bool => is_int($ts) && ($now - $ts) < ARSIP_UNLOCK_LOCKOUT_SECONDS
+    ));
+}
+
+/**
  * Cek apakah user boleh MENGUBAH (edit/hapus) sebuah arsip:
  * - Developer & Admin: selalu boleh.
- * - Pengunggah: hanya bila arsip belum disetujui.
+ * - Anggota folder terkunci: boleh mengelola seluruh arsip di folder tersebut.
+ * - Pengunggah: hanya bila arsip belum disetujui dan tidak berada di folder
+ *   terkunci yang aksesnya sudah dicabut.
  */
 function can_manage_arsip(array $arsip): bool
 {
@@ -311,6 +582,14 @@ function can_manage_arsip(array $arsip): bool
 
     if (in_array($user['role'], [ROLE_DEVELOPER, ROLE_ADMIN], true)) {
         return true;
+    }
+
+    if (!empty($arsip['folder_id'])) {
+        $folder = Folder::find((int) $arsip['folder_id']);
+
+        if ($folder !== null && (int) $folder['is_locked'] === 1) {
+            return Folder::hasAccess((int) $folder['id'], (int) $user['id']);
+        }
     }
 
     return (int) $arsip['uploader_id'] === (int) $user['id']

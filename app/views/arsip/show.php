@@ -3,9 +3,9 @@ $me      = auth_user();
 $isAdmin = in_array($me['role'], [ROLE_DEVELOPER, ROLE_ADMIN], true);
 $isStaff = sees_all_arsip($me);
 $isOwner = (int) $arsip['uploader_id'] === (int) $me['id'];
-$canDelete = $isAdmin || ($isOwner && $arsip['status'] !== ARSIP_APPROVED);
+$canDelete = can_manage_arsip($arsip);
 $kind      = preview_kind((string) $arsip['file_tipe']);
-$canSeeFile = $isStaff || $isOwner || $arsip['status'] === ARSIP_APPROVED;
+$canSeeFile = can_access_arsip($arsip);
 ?>
 <div class="page-head reveal">
     <h1><?= e($arsip['judul']) ?></h1>
@@ -15,7 +15,33 @@ $canSeeFile = $isStaff || $isOwner || $arsip['status'] === ARSIP_APPROVED;
     <table class="table table-detail">
         <tr><th>Kode</th><td><?= e($arsip['kode'] ?? '-') ?></td></tr>
         <tr><th>Kategori</th><td><?= e($arsip['kategori'] ?? '-') ?></td></tr>
+        <tr>
+            <th>Folder</th>
+            <td>
+                <?php if (!empty($arsip['folder_nama'])): ?>
+                    <a href="<?= e(url('folder/' . $arsip['folder_id'])) ?>"><?= e($arsip['folder_nama']) ?></a>
+                    <?php if ((int) ($arsip['folder_locked'] ?? 0) === 1): ?>
+                        <span class="badge badge-lock">Terkunci</span>
+                    <?php endif; ?>
+                <?php else: ?>
+                    <span class="muted">Tanpa folder</span>
+                <?php endif; ?>
+            </td>
+        </tr>
         <tr><th>Deskripsi</th><td><?= nl2br(e($arsip['deskripsi'] ?? '-')) ?></td></tr>
+        <tr>
+            <th>Proteksi</th>
+            <td>
+                <?php if (arsip_has_password($arsip)): ?>
+                    <span class="badge badge-lock">Dilindungi password</span>
+                    <?php if ($isOwner || $isAdmin): ?>
+                        <span class="muted">Pengguna lain harus memasukkan password untuk membuka arsip ini.</span>
+                    <?php endif; ?>
+                <?php else: ?>
+                    <span class="muted">Tanpa password</span>
+                <?php endif; ?>
+            </td>
+        </tr>
         <tr><th>File</th><td><?= e($arsip['file_asli']) ?> (<?= e(format_size((int) $arsip['file_ukuran'])) ?>)</td></tr>
         <tr><th>Pengunggah</th><td><?= e($arsip['uploader_nama']) ?></td></tr>
         <tr><th>Diunggah</th><td><?= e($arsip['created_at']) ?></td></tr>
@@ -43,6 +69,13 @@ $canSeeFile = $isStaff || $isOwner || $arsip['status'] === ARSIP_APPROVED;
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
             Unduh File
         </a>
+        <?php if (arsip_password_required($arsip, 'download')): ?>
+            <span class="badge badge-lock" title="Password arsip diminta lagi saat mengunduh">Perlu password saat unduh</span>
+        <?php endif; ?>
+    <?php endif; ?>
+
+    <?php if ($isAdmin && arsip_has_password($arsip)): ?>
+        <a class="btn" href="<?= e(url('arsip/' . $arsip['id'] . '/cek-password')) ?>">Cek Password</a>
     <?php endif; ?>
 
     <?php if ($isAdmin && $arsip['status'] !== ARSIP_REJECTED): ?>

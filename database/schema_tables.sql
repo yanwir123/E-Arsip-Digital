@@ -20,8 +20,10 @@ DROP TABLE IF EXISTS otp_codes;
 DROP TABLE IF EXISTS user_bans;
 DROP TABLE IF EXISTS arsip_susun;
 DROP TABLE IF EXISTS audit_log;
+DROP TABLE IF EXISTS folder_akses;
 DROP TABLE IF EXISTS arsip_akses;
 DROP TABLE IF EXISTS arsip;
+DROP TABLE IF EXISTS folders;
 DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS instansi;
 SET FOREIGN_KEY_CHECKS = 1;
@@ -77,6 +79,25 @@ CREATE TABLE users (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
+-- Folder arsip (dapat dikunci). Hanya admin/developer yang boleh membuat,
+-- mengubah, dan mengatur akses folder.
+-- is_locked: 1 = hanya pengguna yang terdaftar di folder_akses + admin/dev
+-- -----------------------------------------------------------------------------
+CREATE TABLE folders (
+    id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    nama          VARCHAR(120) NOT NULL,
+    deskripsi     TEXT NULL,
+    is_locked     TINYINT(1) NOT NULL DEFAULT 1,
+    allowed_types VARCHAR(255) NULL,
+    created_by    INT UNSIGNED NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_folders_locked (is_locked),
+    CONSTRAINT fk_folders_creator FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
 -- Arsip
 -- status: pending | approved | rejected
 -- risk_level: hijau (aman) | kuning (perhatian) | merah (melanggar)
@@ -88,6 +109,8 @@ CREATE TABLE arsip (
     judul         VARCHAR(200) NOT NULL,
     deskripsi     TEXT NULL,
     kategori      VARCHAR(100) NULL,
+    folder_id     INT UNSIGNED NULL,
+    password_hash VARCHAR(255) NULL,
     file_path     VARCHAR(255) NOT NULL,
     file_asli     VARCHAR(255) NOT NULL,
     file_tipe     VARCHAR(100) NOT NULL,
@@ -103,8 +126,27 @@ CREATE TABLE arsip (
     PRIMARY KEY (id),
     KEY idx_arsip_status (status),
     KEY idx_arsip_uploader (uploader_id),
+    KEY idx_arsip_folder (folder_id),
+    CONSTRAINT fk_arsip_folder    FOREIGN KEY (folder_id)    REFERENCES folders (id) ON DELETE SET NULL,
     CONSTRAINT fk_arsip_uploader  FOREIGN KEY (uploader_id)  REFERENCES users (id) ON DELETE RESTRICT,
     CONSTRAINT fk_arsip_validator FOREIGN KEY (validator_id) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Izin akses folder (hanya berlaku untuk folder terkunci)
+-- -----------------------------------------------------------------------------
+CREATE TABLE folder_akses (
+    id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    folder_id      INT UNSIGNED NOT NULL,
+    user_id        INT UNSIGNED NOT NULL,
+    diberikan_oleh INT UNSIGNED NULL,
+    created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_folder_user (folder_id, user_id),
+    KEY idx_folder_akses_user (user_id),
+    CONSTRAINT fk_folder_akses_folder FOREIGN KEY (folder_id) REFERENCES folders (id) ON DELETE CASCADE,
+    CONSTRAINT fk_folder_akses_user   FOREIGN KEY (user_id)   REFERENCES users (id) ON DELETE CASCADE,
+    CONSTRAINT fk_folder_akses_giver  FOREIGN KEY (diberikan_oleh) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
