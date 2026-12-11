@@ -4164,17 +4164,6 @@ td.empty-cell:hover {
   font-weight: 500 !important;
   line-height: 1.6 !important;
 }
-.log-chip {
-  display: inline-block;
-  margin-left: 0.15rem;
-  padding: 0.05rem 0.45rem;
-  border: 1px solid rgba(0, 0, 0, 0.25);
-  border-radius: var(--radius-pill);
-  background: var(--color-paper-white);
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--ink-soft);
-}
 @media (max-width: 640px) {
   .log-summary {
     grid-template-columns: auto minmax(0, 1fr);
