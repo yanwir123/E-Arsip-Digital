@@ -1,6 +1,7 @@
 # Kredensial & environment
 .env
 .env.*
+!.env.example
 
 # File upload arsip (jangan masuk repo)
 storage/uploads/*
