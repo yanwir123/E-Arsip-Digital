@@ -20,6 +20,10 @@ DROP TABLE IF EXISTS otp_codes;
 DROP TABLE IF EXISTS user_bans;
 DROP TABLE IF EXISTS arsip_susun;
 DROP TABLE IF EXISTS audit_log;
+DROP TABLE IF EXISTS folder_positions;
+DROP TABLE IF EXISTS user_positions;
+DROP TABLE IF EXISTS positions;
+DROP TABLE IF EXISTS divisions;
 DROP TABLE IF EXISTS folder_akses;
 DROP TABLE IF EXISTS arsip_akses;
 DROP TABLE IF EXISTS arsip;
@@ -79,22 +83,79 @@ CREATE TABLE users (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
--- Folder arsip (dapat dikunci). Hanya admin/developer yang boleh membuat,
--- mengubah, dan mengatur akses folder.
--- is_locked: 1 = hanya pengguna yang terdaftar di folder_akses + admin/dev
+-- Divisi organisasi Yarnstudio Creative (8 divisi)
 -- -----------------------------------------------------------------------------
-CREATE TABLE folders (
-    id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    nama          VARCHAR(120) NOT NULL,
-    deskripsi     TEXT NULL,
-    is_locked     TINYINT(1) NOT NULL DEFAULT 1,
-    allowed_types VARCHAR(255) NULL,
-    created_by    INT UNSIGNED NULL,
+CREATE TABLE divisions (
+    id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    nama       VARCHAR(100) NOT NULL,
+    slug       VARCHAR(60)  NOT NULL,
+    deskripsi  TEXT NULL,
+    tone       TINYINT UNSIGNED NOT NULL DEFAULT 3,
+    urutan     SMALLINT UNSIGNED NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
+    UNIQUE KEY uq_divisions_slug (slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Posisi/jabatan di dalam divisi (5 posisi per divisi = 40 posisi)
+-- -----------------------------------------------------------------------------
+CREATE TABLE positions (
+    id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    division_id INT UNSIGNED NOT NULL,
+    nama        VARCHAR(100) NOT NULL,
+    slug        VARCHAR(60)  NOT NULL,
+    deskripsi   TEXT NULL,
+    urutan      SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_positions_division_slug (division_id, slug),
+    KEY idx_positions_division (division_id),
+    CONSTRAINT fk_positions_division FOREIGN KEY (division_id) REFERENCES divisions (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Penugasan pengguna ke posisi (bisa lebih dari satu posisi per pengguna)
+-- -----------------------------------------------------------------------------
+CREATE TABLE user_positions (
+    id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    user_id     INT UNSIGNED NOT NULL,
+    position_id INT UNSIGNED NOT NULL,
+    is_primary  TINYINT(1) NOT NULL DEFAULT 1,
+    created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_user_position (user_id, position_id),
+    KEY idx_user_positions_position (position_id),
+    CONSTRAINT fk_user_positions_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+    CONSTRAINT fk_user_positions_position FOREIGN KEY (position_id) REFERENCES positions (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Folder arsip bertingkat (parent_id) dengan kategori dokumen dan kunci akses.
+-- tipe mengacu pada 10 kategori di config.php (legal, hr, finance, dst.).
+-- is_locked: 1 = hanya posisi/pengguna yang diberi akses + admin/dev
+-- -----------------------------------------------------------------------------
+CREATE TABLE folders (
+    id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    parent_id     INT UNSIGNED NULL,
+    nama          VARCHAR(120) NOT NULL,
+    deskripsi     TEXT NULL,
+    tipe          VARCHAR(30) NULL,
+    division_id   INT UNSIGNED NULL,
+    is_locked     TINYINT(1) NOT NULL DEFAULT 1,
+    allowed_types VARCHAR(255) NULL,
+    created_by    INT UNSIGNED NULL,
+    created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_folders_parent (parent_id),
+    KEY idx_folders_tipe (tipe),
+    KEY idx_folders_division (division_id),
     KEY idx_folders_locked (is_locked),
-    CONSTRAINT fk_folders_creator FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+    CONSTRAINT fk_folders_parent   FOREIGN KEY (parent_id)   REFERENCES folders (id) ON DELETE CASCADE,
+    CONSTRAINT fk_folders_division FOREIGN KEY (division_id) REFERENCES divisions (id) ON DELETE SET NULL,
+    CONSTRAINT fk_folders_creator  FOREIGN KEY (created_by)  REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
@@ -115,21 +176,28 @@ CREATE TABLE arsip (
     file_asli     VARCHAR(255) NOT NULL,
     file_tipe     VARCHAR(100) NOT NULL,
     file_ukuran   INT UNSIGNED NOT NULL DEFAULT 0,
+    cover_path    VARCHAR(255) NULL,
     status        ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
     risk_level    ENUM('hijau','kuning','merah') NOT NULL DEFAULT 'hijau',
     uploader_id   INT UNSIGNED NOT NULL,
     validator_id  INT UNSIGNED NULL,
     alasan_reject TEXT NULL,
     validated_at  DATETIME NULL,
+    deleted_at    DATETIME NULL,
+    deleted_by    INT UNSIGNED NULL,
+    purge_after   DATETIME NULL,
     created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_arsip_status (status),
     KEY idx_arsip_uploader (uploader_id),
     KEY idx_arsip_folder (folder_id),
+    KEY idx_arsip_deleted (deleted_at),
+    KEY idx_arsip_purge (purge_after),
     CONSTRAINT fk_arsip_folder    FOREIGN KEY (folder_id)    REFERENCES folders (id) ON DELETE SET NULL,
     CONSTRAINT fk_arsip_uploader  FOREIGN KEY (uploader_id)  REFERENCES users (id) ON DELETE RESTRICT,
-    CONSTRAINT fk_arsip_validator FOREIGN KEY (validator_id) REFERENCES users (id) ON DELETE SET NULL
+    CONSTRAINT fk_arsip_validator FOREIGN KEY (validator_id) REFERENCES users (id) ON DELETE SET NULL,
+    CONSTRAINT fk_arsip_deleter   FOREIGN KEY (deleted_by)   REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
@@ -147,6 +215,24 @@ CREATE TABLE folder_akses (
     CONSTRAINT fk_folder_akses_folder FOREIGN KEY (folder_id) REFERENCES folders (id) ON DELETE CASCADE,
     CONSTRAINT fk_folder_akses_user   FOREIGN KEY (user_id)   REFERENCES users (id) ON DELETE CASCADE,
     CONSTRAINT fk_folder_akses_giver  FOREIGN KEY (diberikan_oleh) REFERENCES users (id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- -----------------------------------------------------------------------------
+-- Izin akses folder berbasis posisi. Subfolder tanpa grant sendiri mewarisi
+-- grant dari folder induknya.
+-- -----------------------------------------------------------------------------
+CREATE TABLE folder_positions (
+    id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    folder_id      INT UNSIGNED NOT NULL,
+    position_id    INT UNSIGNED NOT NULL,
+    diberikan_oleh INT UNSIGNED NULL,
+    created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_folder_position (folder_id, position_id),
+    KEY idx_folder_positions_position (position_id),
+    CONSTRAINT fk_folder_positions_folder   FOREIGN KEY (folder_id)   REFERENCES folders (id) ON DELETE CASCADE,
+    CONSTRAINT fk_folder_positions_position FOREIGN KEY (position_id) REFERENCES positions (id) ON DELETE CASCADE,
+    CONSTRAINT fk_folder_positions_giver    FOREIGN KEY (diberikan_oleh) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -----------------------------------------------------------------------------
@@ -178,6 +264,7 @@ CREATE TABLE audit_log (
     keterangan   TEXT NULL,
     ip           VARCHAR(45)  NULL,
     user_agent   VARCHAR(255) NULL,
+    perangkat    VARCHAR(500) NULL,
     created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_log_user (user_id),

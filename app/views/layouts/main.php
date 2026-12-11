@@ -5,17 +5,21 @@ $nama    = (string) ($user['nama'] ?? '');
 $initial = $nama !== ''
     ? strtoupper(function_exists('mb_substr') ? mb_substr($nama, 0, 1) : substr($nama, 0, 1))
     : '';
+$myPositions = $user ? current_user_positions() : [];
+$myDivision  = $myPositions[0]['division_nama'] ?? '';
+$myPosition  = $myPositions[0]['nama'] ?? '';
 ?>
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <?php require APP_PATH . '/views/partials/head.php'; ?>
+    <link rel="stylesheet" href="<?= e(asset('motion/morphing-dialog/morphing-dialog.css')) ?>">
 </head>
 <body class="app-body">
 <div class="marquee" aria-hidden="true">
     <div class="marquee-inner">
-        <span><?= e(APP_NAME) ?> &nbsp;&#9679;&nbsp; Sistem Arsip Digital &nbsp;&#9679;&nbsp; Aman &nbsp;&#9679;&nbsp; Tertib &nbsp;&#9679;&nbsp; Terverifikasi &nbsp;&#9679;&nbsp;</span>
-        <span><?= e(APP_NAME) ?> &nbsp;&#9679;&nbsp; Sistem Arsip Digital &nbsp;&#9679;&nbsp; Aman &nbsp;&#9679;&nbsp; Tertib &nbsp;&#9679;&nbsp; Terverifikasi &nbsp;&#9679;&nbsp;</span>
+        <span><?= e(APP_NAME) ?> &nbsp;&#9679;&nbsp; <?= e(APP_TAGLINE) ?> &nbsp;&#9679;&nbsp; Rapi &nbsp;&#9679;&nbsp; Aman &nbsp;&#9679;&nbsp; Terorganisir &nbsp;&#9679;&nbsp;</span>
+        <span><?= e(APP_NAME) ?> &nbsp;&#9679;&nbsp; <?= e(APP_TAGLINE) ?> &nbsp;&#9679;&nbsp; Rapi &nbsp;&#9679;&nbsp; Aman &nbsp;&#9679;&nbsp; Terorganisir &nbsp;&#9679;&nbsp;</span>
     </div>
 </div>
 <header class="topbar">
@@ -24,7 +28,7 @@ $initial = $nama !== ''
             <span class="brand-mark"><img src="<?= e(asset('img/logo1.png')) ?>" alt=""></span>
             <span class="brand-text">
                 <b><?= e(APP_NAME) ?></b>
-                <small>Sistem Arsip Digital</small>
+                <small><?= e(APP_TAGLINE) ?></small>
             </span>
         </a>
 
@@ -58,6 +62,10 @@ $initial = $nama !== ''
                 <a class="nav-link" href="<?= e(url('admin/blokir')) ?>">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>
                     Blokir
+                </a>
+                <a class="nav-link" href="<?= e(url('admin/struktur')) ?>">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 12h12M6 12v4M18 12v4"/></svg>
+                    Struktur
                 </a>
             <?php endif; ?>
             <?php if (has_role(ROLE_ADMIN) || $user['role'] === ROLE_PETUGAS): ?>
@@ -94,6 +102,9 @@ $initial = $nama !== ''
                 <div class="user-menu-head">
                     <strong><?= e($user['nama']) ?></strong>
                     <span>@<?= e($user['username']) ?> &middot; <?= e(role_label($user['role'])) ?></span>
+                    <?php if ($myPosition !== ''): ?>
+                        <span class="user-menu-position"><?= e($myPosition) ?><?= $myDivision !== '' ? ' · ' . e($myDivision) : '' ?></span>
+                    <?php endif; ?>
                 </div>
                 <a href="<?= e(url('profil')) ?>" role="menuitem">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
@@ -119,10 +130,11 @@ $initial = $nama !== ''
 </main>
 
 <footer class="site-footer">
-    <span><?= e(APP_NAME) ?> &middot; Sistem Arsip Digital</span>
+    <span><?= e(APP_NAME) ?> &middot; <?= e(APP_TAGLINE) ?></span>
     <span class="muted">&copy; <?= e(date('Y')) ?></span>
 </footer>
 
+<script src="<?= e(asset('motion/morphing-dialog/morphing-dialog.js')) ?>"></script>
 <script src="<?= e(asset('js/app.js')) ?>"></script>
 </body>
 </html>

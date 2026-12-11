@@ -10,7 +10,20 @@ final class User
 {
     public static function find(int $id): ?array
     {
-        $stmt = Database::run('SELECT * FROM users WHERE id = :id LIMIT 1', ['id' => $id]);
+        $stmt = Database::run(
+            'SELECT u.*,
+                    (SELECT GROUP_CONCAT(DISTINCT d.nama ORDER BY d.urutan SEPARATOR ", ")
+                     FROM user_positions up
+                     JOIN positions p ON p.id = up.position_id
+                     JOIN divisions d ON d.id = p.division_id
+                     WHERE up.user_id = u.id) AS divisi_nama,
+                    (SELECT GROUP_CONCAT(DISTINCT p.nama ORDER BY p.urutan SEPARATOR ", ")
+                     FROM user_positions up
+                     JOIN positions p ON p.id = up.position_id
+                     WHERE up.user_id = u.id) AS posisi_nama
+             FROM users u WHERE u.id = :id LIMIT 1',
+            ['id' => $id]
+        );
 
         return $stmt->fetch() ?: null;
     }
@@ -45,8 +58,17 @@ final class User
     public static function all(): array
     {
         return Database::run(
-            'SELECT id, nama, username, email, role, status, last_login, created_at
-             FROM users ORDER BY role, nama'
+            'SELECT u.id, u.nama, u.username, u.email, u.role, u.status, u.last_login, u.created_at,
+                    (SELECT GROUP_CONCAT(DISTINCT d.nama ORDER BY d.urutan SEPARATOR ", ")
+                     FROM user_positions up
+                     JOIN positions p ON p.id = up.position_id
+                     JOIN divisions d ON d.id = p.division_id
+                     WHERE up.user_id = u.id) AS divisi_nama,
+                    (SELECT GROUP_CONCAT(DISTINCT p.nama ORDER BY p.urutan SEPARATOR ", ")
+                     FROM user_positions up
+                     JOIN positions p ON p.id = up.position_id
+                     WHERE up.user_id = u.id) AS posisi_nama
+             FROM users u ORDER BY u.role, u.nama'
         )->fetchAll();
     }
 

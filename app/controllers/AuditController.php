@@ -30,6 +30,8 @@ final class AuditController extends Controller
             'logs'            => AuditLog::all($filters, $paginator['per_page'], $paginator['offset']),
             'filters'         => $filters,
             'actions'         => AuditLog::distinctActions(),
+            'users'           => AuditLog::distinctUsers(),
+            'stats'           => AuditLog::stats(),
             'paginator'       => $paginator,
             'paginationPath'  => 'audit',
             'paginationQuery' => $filters,

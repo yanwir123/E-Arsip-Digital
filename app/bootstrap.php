@@ -63,6 +63,7 @@ require APP_PATH . '/helpers/csrf.php';
 require APP_PATH . '/helpers/auth.php';
 require APP_PATH . '/helpers/password.php';
 require APP_PATH . '/helpers/audit.php';
+require APP_PATH . '/helpers/scanner.php';
 require APP_PATH . '/helpers/jwt.php';
 require APP_PATH . '/helpers/mail.php';
 

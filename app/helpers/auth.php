@@ -270,13 +270,14 @@ function sees_all_arsip(array $user): bool
 /**
  * Cek izin membaca sebuah arsip:
  * - Developer & Admin: selalu boleh.
- * - Folder terkunci: hanya pengguna yang diberi akses folder (termasuk
- *   pengunggah selama aksesnya masih berlaku). Bila akses dicabut, arsip di
- *   folder terkunci tidak lagi terlihat walau pengguna itu yang mengunggah.
- * - Folder publik: arsip yang sudah disetujui boleh dilihat semua pengguna;
- *   arsip yang belum disetujui hanya pengunggahnya.
- * - Tanpa folder: pengunggah selalu boleh, pengguna lain bila arsip sudah
- *   disetujui dan terdaftar di tabel arsip_akses.
+ * - Arsip pending / ditolak: HANYA pengunggahnya. Keanggotaan folder tidak
+ *   membuka arsip yang belum divalidasi milik pengguna lain.
+ * - Arsip disetujui di folder terkunci: hanya pengguna yang diberi akses
+ *   folder (termasuk pengunggah selama aksesnya masih berlaku). Bila akses
+ *   dicabut, arsip di folder terkunci tidak lagi terlihat.
+ * - Arsip disetujui di folder publik: boleh dilihat semua pengguna.
+ * - Arsip disetujui tanpa folder: pengunggah selalu boleh, pengguna lain bila
+ *   terdaftar di tabel arsip_akses.
  */
 function can_access_arsip(array $arsip): bool
 {
@@ -290,6 +291,15 @@ function can_access_arsip(array $arsip): bool
         return true;
     }
 
+    $isOwner = (int) $arsip['uploader_id'] === (int) $user['id'];
+    $status  = (string) ($arsip['status'] ?? '');
+
+    // Arsip yang belum disetujui hanya boleh dilihat oleh pengunggahnya.
+    // Admin/developer sudah ditangani sees_all_arsip() di atas.
+    if ($status !== ARSIP_APPROVED) {
+        return $isOwner;
+    }
+
     $folder = !empty($arsip['folder_id'])
         ? Folder::find((int) $arsip['folder_id'])
         : null;
@@ -301,13 +311,13 @@ function can_access_arsip(array $arsip): bool
         return Folder::hasAccess((int) $folder['id'], (int) $user['id']);
     }
 
-    // Folder publik / tanpa folder: pengunggah boleh melihat arsipnya sendiri.
-    if ((int) $arsip['uploader_id'] === (int) $user['id']) {
+    // Arsip disetujui: pengunggah boleh melihat arsipnya sendiri.
+    if ($isOwner) {
         return true;
     }
 
-    // Folder publik: arsip yang sudah disetujui terbuka untuk semua pengguna.
-    if ($folder !== null && (string) ($arsip['status'] ?? '') === ARSIP_APPROVED) {
+    // Arsip disetujui di folder publik terbuka untuk semua pengguna.
+    if ($folder !== null) {
         return true;
     }
 
@@ -323,6 +333,37 @@ function can_access_arsip(array $arsip): bool
     );
 
     return (bool) $stmt->fetchColumn();
+}
+
+/**
+ * Pesan untuk arsip yang belum divalidasi admin.
+ */
+function arsip_belum_divalidasi_pesan(): string
+{
+    return 'Arsip ini belum diverifikasi oleh admin. Selama belum diverifikasi, '
+        . 'arsip hanya dapat diakses oleh pengunggahnya. Silakan hubungi '
+        . 'pengunggah atau admin untuk melakukan verifikasi terlebih dahulu '
+        . 'agar akses arsip ini dibuka.';
+}
+
+/**
+ * Pesan penolakan akses yang sesuai dengan status arsip.
+ */
+function arsip_akses_ditolak_pesan(array $arsip): string
+{
+    $status = (string) ($arsip['status'] ?? '');
+
+    if ($status === ARSIP_PENDING) {
+        return arsip_belum_divalidasi_pesan();
+    }
+
+    if ($status === ARSIP_REJECTED) {
+        return 'Arsip ini ditolak oleh admin sehingga tidak dapat diakses oleh '
+            . 'pengguna lain. Silakan hubungi pengunggah atau administrator.';
+    }
+
+    return 'Anda tidak memiliki izin untuk melihat arsip ini. Silakan ajukan '
+        . 'permohonan akses kepada administrator.';
 }
 
 /**
@@ -568,7 +609,9 @@ function arsip_unlock_attempts(int $arsipId): int
 /**
  * Cek apakah user boleh MENGUBAH (edit/hapus) sebuah arsip:
  * - Developer & Admin: selalu boleh.
- * - Anggota folder terkunci: boleh mengelola seluruh arsip di folder tersebut.
+ * - Arsip pending/ditolak: hanya pengunggahnya.
+ * - Anggota folder terkunci: boleh mengelola arsip yang sudah disetujui di
+ *   folder tersebut.
  * - Pengunggah: hanya bila arsip belum disetujui dan tidak berada di folder
  *   terkunci yang aksesnya sudah dicabut.
  */
@@ -584,6 +627,13 @@ function can_manage_arsip(array $arsip): bool
         return true;
     }
 
+    // Arsip yang belum disetujui hanya boleh dikelola pengunggahnya.
+    // Anggota folder lain tidak otomatis boleh mengubah arsip pending.
+    if ((string) ($arsip['status'] ?? '') !== ARSIP_APPROVED
+        && (int) $arsip['uploader_id'] !== (int) $user['id']) {
+        return false;
+    }
+
     if (!empty($arsip['folder_id'])) {
         $folder = Folder::find((int) $arsip['folder_id']);
 
@@ -594,4 +644,33 @@ function can_manage_arsip(array $arsip): bool
 
     return (int) $arsip['uploader_id'] === (int) $user['id']
         && $arsip['status'] !== ARSIP_APPROVED;
+}
+
+/**
+ * Apakah pengguna boleh memulihkan arsip dari tempat sampah?
+ * - Developer & Admin: selalu boleh.
+ * - Pengguna lain: hanya pengunggah arsip tersebut.
+ */
+function can_restore_arsip(array $arsip): bool
+{
+    $user = auth_user();
+
+    if ($user === null) {
+        return false;
+    }
+
+    if (sees_all_arsip($user)) {
+        return true;
+    }
+
+    return (int) $arsip['uploader_id'] === (int) $user['id'];
+}
+
+/**
+ * Apakah pengguna boleh menghapus arsip secara permanen?
+ * Hanya admin & developer (developer selalu lolos lewat has_role).
+ */
+function can_purge_arsip(): bool
+{
+    return has_role(ROLE_ADMIN);
 }

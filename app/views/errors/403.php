@@ -1,4 +1,7 @@
-<?php $title = '403'; ?>
+<?php
+$title   = ($title ?? '') !== '' && $title !== '403' ? $title : '403';
+$message = $message ?? 'Anda tidak memiliki hak akses untuk halaman ini.';
+?>
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -13,7 +16,7 @@
                 </svg>
             </div>
             <h1 class="error-code">403</h1>
-            <p class="muted">Anda tidak memiliki hak akses untuk halaman ini.</p>
+            <p class="muted"><?= e($message) ?></p>
             <a class="btn btn-primary btn-block" href="<?= e(url('dashboard')) ?>">Kembali ke Dashboard</a>
         </div>
     </div>

@@ -205,4 +205,41 @@ final class AuditLog
         return Database::run('SELECT DISTINCT aksi FROM audit_log ORDER BY aksi')
             ->fetchAll(\PDO::FETCH_COLUMN);
     }
+
+    /**
+     * Daftar pengguna yang pernah tercatat pada audit log (untuk filter).
+     */
+    public static function distinctUsers(): array
+    {
+        return Database::run(
+            'SELECT DISTINCT l.user_id, u.nama, u.username
+             FROM audit_log l
+             JOIN users u ON u.id = l.user_id
+             WHERE l.user_id IS NOT NULL
+             ORDER BY u.nama ASC'
+        )->fetchAll();
+    }
+
+    /**
+     * Ringkasan singkat audit log untuk kartu statistik halaman /audit.
+     *
+     * @return array{total:int,today:int,users:int,actions:int}
+     */
+    public static function stats(): array
+    {
+        $row = Database::run(
+            "SELECT COUNT(*) AS total,
+                    SUM(CASE WHEN l.created_at >= CURDATE() THEN 1 ELSE 0 END) AS today,
+                    COUNT(DISTINCT l.user_id) AS users,
+                    COUNT(DISTINCT l.aksi) AS actions
+             FROM audit_log l"
+        )->fetch();
+
+        return [
+            'total'   => (int) ($row['total'] ?? 0),
+            'today'   => (int) ($row['today'] ?? 0),
+            'users'   => (int) ($row['users'] ?? 0),
+            'actions' => (int) ($row['actions'] ?? 0),
+        ];
+    }
 }

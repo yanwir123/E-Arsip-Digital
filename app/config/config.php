@@ -64,11 +64,12 @@ load_env(BASE_PATH . '/.env');
 // ---------------------------------------------------------------------------
 // Konstanta aplikasi
 // ---------------------------------------------------------------------------
-define('APP_NAME',  (string) env('APP_NAME', 'E-Arsip'));
-define('APP_ENV',   (string) env('APP_ENV', 'local'));
-define('APP_DEBUG', (bool) env('APP_DEBUG', false));
-define('APP_URL',   rtrim((string) env('APP_URL', 'http://localhost:8000'), '/'));
-define('APP_KEY',   (string) env('APP_KEY', ''));
+define('APP_NAME',    (string) env('APP_NAME', 'Yarnstudio'));
+define('APP_TAGLINE', (string) env('APP_TAGLINE', 'Creative Archive'));
+define('APP_ENV',     (string) env('APP_ENV', 'local'));
+define('APP_DEBUG',   (bool) env('APP_DEBUG', false));
+define('APP_URL',     rtrim((string) env('APP_URL', 'http://localhost:8000'), '/'));
+define('APP_KEY',     (string) env('APP_KEY', ''));
 
 // APP_KEY dipakai sebagai kunci HMAC untuk token CSRF. Wajib kuat.
 // Aplikasi MENOLAK berjalan dengan kunci lemah/placeholder agar tidak ada
@@ -123,6 +124,9 @@ define('DB_PASS', $dbPass);
 // ---------------------------------------------------------------------------
 define('UPLOAD_MAX_SIZE', (int) env('UPLOAD_MAX_SIZE', 10 * 1024 * 1024));
 define('UPLOAD_PATH', STORAGE_PATH . '/uploads');
+
+// Ukuran maksimum gambar sampul arsip (JPG/PNG/WEBP).
+define('COVER_MAX_SIZE', (int) env('COVER_MAX_SIZE', 4 * 1024 * 1024));
 
 // ---------------------------------------------------------------------------
 // Rate limit login (berbasis tabel login_attempts, per-IP & per-akun)
@@ -294,5 +298,96 @@ define('PENALTY_DAYS', [
 // Batas umur arsip pending sebelum dihapus otomatis (jam).
 define('PENDING_AUTO_DELETE_HOURS', max(1, (int) env('PENDING_AUTO_DELETE_HOURS', 24)));
 
+// ---------------------------------------------------------------------------
+// Tempat sampah arsip (soft delete).
+// Arsip yang dihapus disimpan lebih dulu dan dapat dipulihkan selama masa
+// retensi. Setelah masa ini lewat, arsip beserta berkasnya dihapus permanen
+// oleh scripts/cleanup.php. Atur lewat ARSIP_TRASH_RETENTION_DAYS di .env.
+// ---------------------------------------------------------------------------
+define('ARSIP_TRASH_RETENTION_DAYS', max(1, (int) env('ARSIP_TRASH_RETENTION_DAYS', 14)));
+
 // Jumlah baris per halaman untuk daftar berhalaman.
 define('PER_PAGE', max(1, (int) env('PER_PAGE', 15)));
+
+// ---------------------------------------------------------------------------
+// 10 tipe dokumen Yarnstudio. Setiap tipe menjadi folder induk dengan warna,
+// ikon, dan jenis berkas bawaan. Subfolder mewarisi tipe induknya.
+//
+// tone  : 1 mint | 2 sunburst | 3 lavender | 4 electric blue | 5 ember
+// ext   : ekstensi yang boleh diunggah (kosong = semua jenis aplikasi)
+// ---------------------------------------------------------------------------
+const FOLDER_TYPES = [
+    'legal' => [
+        'label' => 'Legal & Company Documents',
+        'short' => 'Legal',
+        'desc'  => 'Akta pendirian, NIB/NPWP, perjanjian, surat keputusan, dan legalitas perusahaan.',
+        'tone'  => 5,
+        'ext'   => ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png', 'zip'],
+    ],
+    'hr' => [
+        'label' => 'Human Resources',
+        'short' => 'HR',
+        'desc'  => 'Data karyawan, kontrak kerja, rekrutmen, absensi, cuti, dan penilaian kinerja.',
+        'tone'  => 1,
+        'ext'   => ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png', 'zip'],
+    ],
+    'finance' => [
+        'label' => 'Finance & Accounting',
+        'short' => 'Finance',
+        'desc'  => 'Invoice, bukti pembayaran, laporan keuangan, anggaran, pajak, dan reimbursement.',
+        'tone'  => 4,
+        'ext'   => ['pdf', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'],
+    ],
+    'business' => [
+        'label' => 'Business & Client',
+        'short' => 'Business',
+        'desc'  => 'Data klien, proposal penawaran, kontrak klien, quotation, dan purchase order.',
+        'tone'  => 2,
+        'ext'   => ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx'],
+    ],
+    'project' => [
+        'label' => 'Project Management',
+        'short' => 'Project',
+        'desc'  => 'Project brief, timeline, requirements, meeting notes, progress, dan handover.',
+        'tone'  => 3,
+        'ext'   => ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'zip'],
+    ],
+    'creative' => [
+        'label' => 'Creative & Design',
+        'short' => 'Creative',
+        'desc'  => 'Brand identity, desain grafis, UI/UX, logo, design assets, dan final design.',
+        'tone'  => 3,
+        'ext'   => ['jpg', 'jpeg', 'png', 'pdf', 'zip', 'mp4'],
+    ],
+    'production' => [
+        'label' => 'Production & Multimedia',
+        'short' => 'Production',
+        'desc'  => 'Production brief, storyboard, raw footage, editing, motion graphic, dan final production.',
+        'tone'  => 5,
+        'ext'   => ['mp4', 'mov', 'jpg', 'jpeg', 'png', 'pdf', 'zip'],
+    ],
+    'technology' => [
+        'label' => 'Technology & Development',
+        'short' => 'Technology',
+        'desc'  => 'System requirements, dokumentasi UI/UX, source, API, testing, dan deployment.',
+        'tone'  => 4,
+        'ext'   => ['pdf', 'doc', 'docx', 'txt', 'zip'],
+    ],
+    'marketing' => [
+        'label' => 'Marketing & Communication',
+        'short' => 'Marketing',
+        'desc'  => 'Marketing plan, konten sosial, campaign, advertising report, dan brand communication.',
+        'tone'  => 1,
+        'ext'   => ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'jpg', 'jpeg', 'png', 'mp4', 'zip'],
+    ],
+    'sop' => [
+        'label' => 'SOP, Reports & Administration',
+        'short' => 'SOP',
+        'desc'  => 'SOP perusahaan, laporan divisi/bulanan, notulen rapat, dan administrasi internal.',
+        'tone'  => 2,
+        'ext'   => ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'zip'],
+    ],
+];
+
+// Warna aksen divisi (dipakai kartu struktur organisasi).
+const DIVISION_TONES = [1 => 'Mint', 2 => 'Sunburst', 3 => 'Lavender', 4 => 'Electric Blue', 5 => 'Ember'];

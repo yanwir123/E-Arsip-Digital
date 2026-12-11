@@ -8,6 +8,7 @@ use App\Controllers\AuditController;
 use App\Controllers\AuthController;
 use App\Controllers\DashboardController;
 use App\Controllers\FolderController;
+use App\Controllers\OrganisasiController;
 use App\Controllers\ProfileController;
 use App\Controllers\UserController;
 use App\Core\Router;
@@ -50,8 +51,16 @@ $router->get('/foto/{id}', [ProfileController::class, 'photo']);
 $router->get('/arsip', [ArsipController::class, 'index']);
 $router->get('/arsip/create', [ArsipController::class, 'create']);
 $router->post('/arsip', [ArsipController::class, 'store']);
+$router->get('/arsip/upload-folder', [ArsipController::class, 'uploadFolderForm']);
+$router->post('/arsip/upload-folder', [ArsipController::class, 'uploadFolder']);
+$router->get('/arsip/trash', [ArsipController::class, 'trash']);
+$router->get('/arsip/scan/devices', [ArsipController::class, 'scanDevices']);
+$router->post('/arsip/scan/run', [ArsipController::class, 'scanRun']);
+$router->post('/arsip/{id}/restore', [ArsipController::class, 'restore']);
+$router->post('/arsip/{id}/purge', [ArsipController::class, 'purge']);
 $router->get('/arsip/{id}/edit', [ArsipController::class, 'edit']);
 $router->post('/arsip/{id}', [ArsipController::class, 'update']);
+$router->get('/arsip/{id}/cover', [ArsipController::class, 'cover']);
 $router->get('/arsip/{id}/preview', [ArsipController::class, 'preview']);
 $router->get('/arsip/{id}/download', [ArsipController::class, 'download']);
 $router->get('/arsip/{id}/unlock', [ArsipController::class, 'unlockForm']);
@@ -74,6 +83,17 @@ $router->post('/folder/{id}/delete', [FolderController::class, 'destroy']);
 $router->get('/folder/{id}/akses', [FolderController::class, 'akses']);
 $router->post('/folder/{id}/akses', [FolderController::class, 'updateAkses']);
 $router->get('/folder/{id}', [FolderController::class, 'show']);
+
+// ---------------------------------------------------------------------------
+// Struktur organisasi (divisi & posisi) — admin & developer
+// ---------------------------------------------------------------------------
+$router->get('/admin/struktur', [OrganisasiController::class, 'index']);
+$router->post('/admin/struktur/divisi', [OrganisasiController::class, 'storeDivision']);
+$router->post('/admin/struktur/divisi/{id}', [OrganisasiController::class, 'updateDivision']);
+$router->post('/admin/struktur/divisi/{id}/delete', [OrganisasiController::class, 'destroyDivision']);
+$router->post('/admin/struktur/posisi', [OrganisasiController::class, 'storePosition']);
+$router->post('/admin/struktur/posisi/{id}', [OrganisasiController::class, 'updatePosition']);
+$router->post('/admin/struktur/posisi/{id}/delete', [OrganisasiController::class, 'destroyPosition']);
 
 // ---------------------------------------------------------------------------
 // Panel Admin (validasi arsip & pemberian izin akses)

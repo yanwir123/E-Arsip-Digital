@@ -10,6 +10,13 @@ storage/uploads/*
 storage/logs/*
 !storage/logs/.gitkeep
 
+# Berkas sementara hasil pemindaian
+storage/tmp/*
+!storage/tmp/.gitkeep
+
+# Halaman uji/debug sementara
+public/_tmp_*.html
+
 # Konfigurasi lokal dan kunci privat
 *.pem
 *.key

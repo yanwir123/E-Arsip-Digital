@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Core\Controller;
+use App\Models\Organisasi;
 use App\Models\User;
 
 final class UserController extends Controller
@@ -24,9 +25,11 @@ final class UserController extends Controller
         require_role(ROLE_DEVELOPER);
 
         $this->view('users/form', [
-            'title' => 'Tambah Pengguna',
-            'mode'  => 'create',
-            'user'  => null,
+            'title'             => 'Tambah Pengguna',
+            'mode'              => 'create',
+            'user'              => null,
+            'divisions'         => Organisasi::divisionsWithPositions(),
+            'userPositionIds'   => [],
         ]);
     }
 
@@ -37,8 +40,10 @@ final class UserController extends Controller
 
         $data = $this->validate();
 
-        User::create($data);
-        audit_log('tambah_user', 'users', null, 'Menambah pengguna: ' . $data['username'] . ' (' . $data['role'] . ')');
+        $userId = User::create($data);
+        Organisasi::syncUserPositions($userId, $data['position_ids']);
+
+        audit_log('tambah_user', 'users', $userId, 'Menambah pengguna: ' . $data['username'] . ' (' . $data['role'] . ')');
 
         clear_old();
         set_flash('success', 'Akun pengguna berhasil ditambahkan ke sistem.');
@@ -57,9 +62,11 @@ final class UserController extends Controller
         }
 
         $this->view('users/form', [
-            'title' => 'Ubah Pengguna',
-            'mode'  => 'edit',
-            'user'  => $user,
+            'title'           => 'Ubah Pengguna',
+            'mode'            => 'edit',
+            'user'            => $user,
+            'divisions'       => Organisasi::divisionsWithPositions(),
+            'userPositionIds' => Organisasi::positionIdsForUser((int) $user['id']),
         ]);
     }
 
@@ -77,6 +84,7 @@ final class UserController extends Controller
 
         $data = $this->validate((int) $user['id']);
         User::update((int) $user['id'], $data);
+        Organisasi::syncUserPositions((int) $user['id'], $data['position_ids']);
 
         if (!empty($data['password'])) {
             User::updatePassword((int) $user['id'], $data['password']);
@@ -147,6 +155,11 @@ final class UserController extends Controller
         $status   = (string) $this->input('status', 'aktif');
         $password = (string) ($_POST['password'] ?? '');
 
+        $positionIds = array_values(array_unique(array_filter(
+            array_map('intval', (array) ($_POST['position_ids'] ?? [])),
+            static fn (int $id): bool => $id > 0
+        )));
+
         $errors = [];
 
         if ($nama === '') {
@@ -188,18 +201,26 @@ final class UserController extends Controller
         }
 
         if ($errors) {
-            flash_old(compact('nama', 'username', 'email', 'role', 'status'));
+            flash_old([
+                'nama'         => $nama,
+                'username'     => $username,
+                'email'        => $email,
+                'role'         => $role,
+                'status'       => $status,
+                'position_ids' => $positionIds,
+            ]);
             set_flash('error', implode(' ', $errors));
             redirect($exceptId === null ? 'users/create' : 'users/' . $exceptId . '/edit');
         }
 
         return [
-            'nama'     => $nama,
-            'username' => $username,
-            'email'    => $email,
-            'role'     => $role,
-            'status'   => $status,
-            'password' => $password,
+            'nama'         => $nama,
+            'username'     => $username,
+            'email'        => $email,
+            'role'         => $role,
+            'status'       => $status,
+            'password'     => $password,
+            'position_ids' => $positionIds,
         ];
     }
 }

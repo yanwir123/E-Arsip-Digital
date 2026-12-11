@@ -1,0 +1,134 @@
+/* Morphing dialog kartu arsip.
+   Sesuaikan fallback warna dengan variabel CSS di tema Anda. */
+
+html.morph-lock {
+  overflow: hidden;
+}
+
+.morph-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+
+.morph-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 18, 28, 0.45);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+
+/* Posisi akhir: di tengah layar. JS menganimasikan left/top/width/height
+   dari kotak kartu menuju kotak ini. */
+.morph-dialog {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(520px, 92vw);
+  max-height: 90vh;
+  overflow: hidden;
+  background: var(--color-paper-white, #fff);
+  color: var(--ink, #111827);
+  border: 2px solid var(--color-carbon, #000);
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(15, 18, 28, 0.25);
+}
+
+.morph-body {
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 26px 24px 24px;
+}
+
+.morph-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--color-carbon, #000);
+  border-radius: 999px;
+  background: var(--color-paper-white, #fff);
+  color: var(--ink, #111827);
+  cursor: pointer;
+  transition:
+    background-color 0.18s var(--ease, ease),
+    transform 0.18s var(--ease, ease);
+}
+.morph-close:hover {
+  background: var(--color-sunburst, #ffd731);
+}
+.morph-close:active {
+  transform: scale(0.96);
+}
+.morph-close svg {
+  width: 18px;
+  height: 18px;
+}
+
+.morph-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 44px 14px 0;
+}
+
+.morph-title {
+  margin: 10px 0 2px;
+  font-size: 1.45rem;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+}
+.morph-subtitle {
+  margin: 0;
+  color: var(--ink-soft, #6b7280);
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+.morph-text {
+  margin-top: 16px;
+  font-size: 0.9rem;
+  color: var(--ink-soft, #374151);
+  line-height: 1.6;
+}
+
+.morph-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 22px;
+}
+.morph-actions .btn {
+  width: 100%;
+}
+
+/* Dua tombol di kartu (di luar arsip). */
+.arsip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+.arsip-actions .btn {
+  flex: 1 1 0;
+  min-height: 38px;
+  padding: 0.45rem 0.8rem;
+  justify-content: center;
+  font-size: 0.78rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .morph-backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

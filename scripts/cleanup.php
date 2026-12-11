@@ -8,10 +8,13 @@ declare(strict_types=1);
  * Tugas:
  *   1. Menghapus arsip berstatus "pending" yang belum divalidasi melebihi
  *      batas jam (default 24 jam, lihat PENDING_AUTO_DELETE_HOURS / .env).
- *   2. Menonaktifkan sanksi (ban) yang sudah kedaluwarsa.
- *   3. Menghapus kode OTP yang sudah kedaluwarsa.
- *   4. Memangkas catatan rate limit lama (login_attempts & otp_throttle).
- *   5. Menghapus berkas fisik yatim (orphan) di storage/uploads yang tidak
+ *   2. Menghapus permanen arsip di tempat sampah yang masa retensinya lewat
+ *      (ARSIP_TRASH_RETENTION_DAYS, default 14 hari).
+ *   3. Menonaktifkan sanksi (ban) yang sudah kedaluwarsa.
+ *   4. Menghapus kode OTP yang sudah kedaluwarsa.
+ *   5. Memangkas catatan rate limit lama (login_attempts & otp_throttle).
+ *   6. Membersihkan berkas sementara hasil pemindaian (storage/tmp).
+ *   7. Menghapus berkas fisik yatim (orphan) di storage/uploads yang tidak
  *      lagi dirujuk oleh tabel arsip / users.
  *
  * Jalankan manual:
@@ -48,6 +51,7 @@ spl_autoload_register(static function (string $class): void {
 
 require APP_PATH . '/helpers/helpers.php';
 require APP_PATH . '/helpers/audit.php';
+require APP_PATH . '/helpers/scanner.php';
 
 use App\Models\Arsip;
 use App\Models\Ban;
@@ -77,15 +81,20 @@ echo 'Batas umur pending: ' . PENDING_AUTO_DELETE_HOURS . " jam\n";
 $deleted = Arsip::deleteExpiredPending(PENDING_AUTO_DELETE_HOURS);
 echo "OK  arsip pending dihapus : {$deleted}\n";
 
-// 2. Nonaktifkan ban yang sudah lewat tanggal
+// 2. Hapus permanen arsip tempat sampah yang masa retensinya lewat
+echo 'Retensi tempat sampah: ' . ARSIP_TRASH_RETENTION_DAYS . " hari\n";
+$purged = Arsip::purgeExpired();
+echo "OK  arsip tempat sampah   : {$purged} dihapus permanen\n";
+
+// 3. Nonaktifkan ban yang sudah lewat tanggal
 $expired = Ban::expireOverdue();
 echo "OK  blokir kedaluwarsa    : {$expired}\n";
 
-// 3. Hapus kode OTP kedaluwarsa
+// 4. Hapus kode OTP kedaluwarsa
 $otp = Otp::pruneExpired();
 echo "OK  OTP kedaluwarsa       : {$otp}\n";
 
-// 4. Pangkas catatan rate limit lama
+// 5. Pangkas catatan rate limit lama
 $attempts = LoginAttempt::prune(LOGIN_LOCKOUT_SECONDS);
 echo "OK  login_attempts prune  : {$attempts}\n";
 $throttle = (int) \App\Core\Database::run(
@@ -94,7 +103,11 @@ $throttle = (int) \App\Core\Database::run(
 )->rowCount();
 echo "OK  otp_throttle prune    : {$throttle}\n";
 
-// 5. Hapus berkas yatim (tidak lagi dirujuk DB)
+// 6. Bersihkan berkas sementara hasil pemindaian yang tertinggal
+$scanTemp = scanner_prune_temp(86400);
+echo "OK  temp pindai dibersihkan: {$scanTemp}\n";
+
+// 7. Hapus berkas yatim (tidak lagi dirujuk DB)
 $orphans = cleanup_orphan_files();
 echo "OK  berkas yatim dihapus  : {$orphans}\n";
 
