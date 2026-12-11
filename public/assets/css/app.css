@@ -3907,6 +3907,44 @@ td.empty-cell:hover {
   flex-shrink: 0;
 }
 
+/* Chip ringkas untuk info perangkat, lokasi, IP, dan target aktivitas. */
+.log-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  max-width: 100%;
+  padding: 0.12rem 0.5rem;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+  border-radius: var(--radius-pill);
+  background: var(--color-soft-mist);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.log-chip svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+.log-chip-device {
+  background: var(--color-sky-wash, #eaf4ff);
+}
+.log-chip-location {
+  background: var(--color-lavender);
+}
+.log-chip-ip {
+  background: var(--color-paper-white);
+  font-variant-numeric: tabular-nums;
+}
+.log-chip-target {
+  background: var(--color-sunburst);
+}
+
 /* ---------------------- Log aktivitas (timeline) ------------------------- */
 .log-timeline {
   display: grid;
@@ -3938,13 +3976,27 @@ td.empty-cell:hover {
   gap: 0.8rem;
   align-items: start;
 }
-.log-entry .log-icon {
-  margin-top: 0.15rem;
+
+.log-entry-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  margin-top: 0.2rem;
+  border: 1px solid var(--color-carbon);
+  border-radius: var(--radius-pill);
+  background: var(--log-tone, var(--color-soft-mist));
+  color: var(--ink);
+}
+.log-entry-icon svg {
+  width: 18px;
+  height: 18px;
 }
 
 .log-entry-card {
   min-width: 0;
-  padding: 0.85rem 1rem;
+  padding: 0.9rem 1.05rem;
   background: var(--color-paper-white);
   border: 1px solid var(--color-carbon);
   border-radius: 16px;
@@ -3952,12 +4004,21 @@ td.empty-cell:hover {
 
 .log-entry-head {
   display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.4rem 1rem;
+  flex-wrap: wrap;
+}
+.log-entry-title {
+  display: flex;
   align-items: center;
   gap: 0.45rem;
   flex-wrap: wrap;
+  min-width: 0;
 }
 .log-entry-head .log-time {
   margin-left: auto;
+  padding-top: 0.16rem;
 }
 
 .log-action-code {
@@ -4392,7 +4453,7 @@ td.empty-cell:hover {
   .log-entry {
     grid-template-columns: minmax(0, 1fr);
   }
-  .log-entry .log-icon {
+  .log-entry-icon {
     display: none;
   }
   .log-entry-head .log-time {
