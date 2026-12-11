@@ -16,6 +16,7 @@ storage/tmp/*
 
 # Halaman uji/debug sementara
 public/_tmp_*.html
+public/_preview_*.html
 
 # Konfigurasi lokal dan kunci privat
 *.pem

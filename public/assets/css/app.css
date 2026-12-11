@@ -3846,6 +3846,7 @@ td.empty-cell:hover {
   align-items: center;
   gap: 0.4rem;
   flex-wrap: wrap;
+  min-width: 0;
   margin-top: 0.45rem;
   font-size: 0.72rem;
   color: var(--ink-soft);
@@ -3913,6 +3914,7 @@ td.empty-cell:hover {
   align-items: center;
   gap: 0.28rem;
   max-width: 100%;
+  min-width: 0;
   padding: 0.12rem 0.5rem;
   border: 1px solid rgba(0, 0, 0, 0.35);
   border-radius: var(--radius-pill);
@@ -4448,6 +4450,10 @@ td.empty-cell:hover {
   .log-entry-head .log-time {
     margin-left: 0;
     width: 100%;
+  }
+  .log-chip {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .scan-stage {
     aspect-ratio: 3 / 4;
