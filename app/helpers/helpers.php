@@ -132,7 +132,7 @@ function send_security_headers(): void
         "font-src 'self' https://fonts.gstatic.com; " .
         "script-src 'self' https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; " .
         "frame-src 'self' https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; " .
-        "connect-src 'self' https://www.google.com/recaptcha/ https://ipwho.is; " .
+        "connect-src 'self' https://www.google.com/recaptcha/ https://ipwho.is https://ipapi.co; " .
         "base-uri 'self'; " .
         "form-action 'self'; " .
         "frame-ancestors 'none'"

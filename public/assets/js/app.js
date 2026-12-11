@@ -1681,10 +1681,10 @@
 
   // ---------------------------------------------------------------------
   // Info perangkat: gabungkan data browser (platform, layar, bahasa, zona
-  // waktu) dengan data API geolokasi IP (ipwho.is — gratis, tanpa API key).
-  // Hasilnya disimpan ringkas di cookie; server membacanya saat mencatat
-  // log aktivitas sehingga log memuat perangkat + lokasi pengakses.
-  // Data dari klien selalu diperlakukan sebagai teks tak tepercaya.
+  // waktu) dengan data API geolokasi IP (ipwho.is / ipapi.co — gratis,
+  // tanpa API key). Hasilnya disimpan ringkas di cookie; server membacanya
+  // saat mencatat log aktivitas sehingga log memuat perangkat + lokasi
+  // pengakses. Data dari klien selalu diperlakukan sebagai teks tak tepercaya.
   // ---------------------------------------------------------------------
   (function simpanInfoPerangkat() {
     try {
@@ -1824,45 +1824,92 @@
       tulisCookie(geoAwal);
 
       if (!geoAwal && window.fetch) {
-        var opsi = { credentials: "omit", cache: "no-store" };
-        if (window.AbortController) {
-          var controller = new AbortController();
-          opsi.signal = controller.signal;
-          window.setTimeout(function () {
-            controller.abort();
-          }, 6500);
-        }
+        // Dua penyedia geolokasi gratis tanpa API key; pakai yang berhasil.
+        var penyedia = [
+          {
+            url: "https://ipwho.is/",
+            petakan: function (d) {
+              if (!d || d.success === false) {
+                return null;
+              }
+              var koneksi = d.connection || {};
+              return {
+                ip: d.ip || "",
+                city: d.city || "",
+                region: d.region || "",
+                country: d.country || "",
+                cc: d.country_code || "",
+                isp: koneksi.isp || koneksi.org || "",
+              };
+            },
+          },
+          {
+            url: "https://ipapi.co/json/",
+            petakan: function (d) {
+              if (!d || d.error) {
+                return null;
+              }
+              return {
+                ip: d.ip || "",
+                city: d.city || "",
+                region: d.region || "",
+                country: d.country_name || "",
+                cc: d.country_code || "",
+                isp: d.org || "",
+              };
+            },
+          },
+        ];
 
-        fetch("https://ipwho.is/", opsi)
-          .then(function (res) {
-            return res && res.ok ? res.json() : null;
-          })
-          .then(function (data) {
-            if (!data || data.success === false) {
-              return;
-            }
-            var koneksi = data.connection || {};
-            var geo = {
-              ip: data.ip || "",
-              city: data.city || "",
-              region: data.region || "",
-              country: data.country || "",
-              cc: data.country_code || "",
-              isp: koneksi.isp || koneksi.org || "",
-            };
-            try {
-              window.localStorage.setItem(
-                STORAGE_KEY,
-                JSON.stringify({ ts: Date.now(), data: geo })
-              );
-            } catch (e) {
-              /* penyimpanan opsional */
-            }
-            tulisCookie(geo);
-          })
-          .catch(function () {
-            /* API opsional; abaikan bila offline/diblokir. */
-          });
+        var selesai = false;
+        var simpanGeo = function (geo) {
+          if (selesai || !geo) {
+            return;
+          }
+          selesai = true;
+          try {
+            window.localStorage.setItem(
+              STORAGE_KEY,
+              JSON.stringify({ ts: Date.now(), data: geo })
+            );
+          } catch (e) {
+            /* penyimpanan opsional */
+          }
+          tulisCookie(geo);
+        };
+
+        var cobaPenyedia = function (index) {
+          if (selesai || index >= penyedia.length) {
+            return;
+          }
+
+          var opsi = { credentials: "omit", cache: "no-store" };
+          if (window.AbortController) {
+            var controller = new AbortController();
+            opsi.signal = controller.signal;
+            window.setTimeout(function () {
+              controller.abort();
+            }, 6000);
+          }
+
+          fetch(penyedia[index].url, opsi)
+            .then(function (res) {
+              return res && res.ok ? res.json() : null;
+            })
+            .then(function (data) {
+              var geo = penyedia[index].petakan(data);
+              if (geo && (geo.city || geo.country || geo.isp)) {
+                simpanGeo(geo);
+              } else {
+                cobaPenyedia(index + 1);
+              }
+            })
+            .catch(function () {
+              cobaPenyedia(index + 1);
+            });
+        };
+
+        cobaPenyedia(0);
       }
     } catch (e) {
       /* Info perangkat bersifat opsional; abaikan bila gagal. */
